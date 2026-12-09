@@ -42,7 +42,7 @@ export default function GoogleConnection({ onConnected, service = "all" }) {
     }
     if (history) return <section className="workspace_connection">
         <h2>Registro de reuniones de Meet</h2>
-        <p>Al autorizar con tu correo de BOLD, IT y Dirección podrán consultar las reuniones que organices desde ese momento, incluidas las inmediatas. Se guardan el horario y si hubo más de un participante.</p>
+        <p>Al autorizar con tu correo de BOLD, IT y Dirección podrán solicitar acceso temporal con aprobación MFA para consultar las reuniones que organices desde ese momento, incluidas las inmediatas. Se guardan el horario y si hubo más de un participante.</p>
         {error && <p role="alert">{error}</p>}
         {connection && !connection.configured && <p>Administración debe configurar el conector de Google para activar el registro.</p>}
         {connection?.meet_history_enabled ? <><p>Registro autorizado para {connection.email}.</p><button disabled={busy} onClick={async () => {

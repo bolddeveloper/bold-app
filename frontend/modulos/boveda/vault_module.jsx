@@ -1,32 +1,11 @@
 import {useCallback, useEffect, useRef, useState} from "react";
-import {KeyRound, LockKeyhole} from "lucide-react";
+import VaultGate from "./vault_gate.jsx";
+import {ArrowRight, Building2, Eye, EyeOff, KeyRound, LockKeyhole, Plus, ShieldCheck} from "lucide-react";
 import {http} from "../core/http_client.js";
 import "./vault.css";
 
 const post = (path, body, signal) => http.request("/api/v2/vault/" + path, {method: "POST", body, signal, cache: "no-store"});
 const newFields = () => ["Usuario", "Contraseña"].map(label => ({label, value: ""}));
-
-function UnlockForm({submit, busy, mfa}) {
-    const [method, setMethod] = useState("password");
-    return <form className="vault-panel" onSubmit={event => {
-        event.preventDefault();
-        const input = event.currentTarget.elements.proof;
-        const proof = input.value;
-        input.value = "";
-        submit(method, proof);
-    }}>
-        <h2><LockKeyhole size={20}/> Gestor bloqueado</h2>
-        <p>Confirma tu identidad para acceder durante cinco minutos.</p>
-        {mfa && <label>Verificar con<select value={method} onChange={e => setMethod(e.target.value)}>
-            <option value="password">Contraseña de BOLD</option><option value="totp">Aplicación de autenticación</option>
-        </select></label>}
-        <label>{method === "password" ? "Contraseña de BOLD" : "Código de seis dígitos"}
-            <input key={method} type="password" name="proof" required autoComplete={method === "password" ? "current-password" : "one-time-code"}
-                inputMode={method === "totp" ? "numeric" : undefined} maxLength={method === "totp" ? 6 : 1024}/>
-        </label>
-        <button className="vault-primary" disabled={busy}>Desbloquear</button>
-    </form>;
-}
 
 function EntryForm({entry, catalog, busy, save, close, remove}) {
     const [draft, setDraft] = useState(entry);
@@ -56,7 +35,7 @@ function EntryForm({entry, catalog, busy, save, close, remove}) {
                             : <input type="password" required autoComplete="new-password" maxLength={8192} value={field.value} onChange={e => editField(i, "value", e.target.value)}/>}
                 </label>
                 <div className="vault-actions">
-                    <button type="button" onClick={() => setVisible(visible === i ? null : i)}>{visible === i ? "Ocultar" : "Mostrar y editar"}</button>
+                    <button type="button" onClick={() => setVisible(visible === i ? null : i)}>{visible === i ? <EyeOff/> : <Eye/>}{visible === i ? "Ocultar" : "Mostrar y editar"}</button>
                     <button type="button" disabled={draft.fields.length === 1} onClick={() => {
                         change("fields", draft.fields.filter((_, index) => index !== i)); setVisible(null);
                     }}>Quitar campo</button>
@@ -73,7 +52,8 @@ function EntryForm({entry, catalog, busy, save, close, remove}) {
     </form>;
 }
 
-export default function VaultModule({mfa = false}) {
+export default function VaultModule({reader = true}) {
+    const [expires, setExpires] = useState(null), [gateVersion, setGateVersion] = useState(0);
     const [catalog, setCatalog] = useState(null);
     const [entry, setEntry] = useState(null);
     const [company, setCompany] = useState("");
@@ -88,7 +68,7 @@ export default function VaultModule({mfa = false}) {
         pending.current?.abort();
         pending.current = null;
         clearTimeout(timer.current);
-        setCatalog(null); setEntry(null); setCompany(""); setKind(""); setAdding(false); setBusy(false); setError("");
+        setExpires(null); setGateVersion(v => v + 1); setCatalog(null); setEntry(null); setCompany(""); setKind(""); setAdding(false); setBusy(false); setError("");
         if (previous) post("lock/", {grant: previous}).catch(() => {});
     }, []);
     useEffect(() => {
@@ -116,18 +96,22 @@ export default function VaultModule({mfa = false}) {
         try { await work(call); }
         catch (err) {
             if (controller.signal.aborted) return;
-            if ([401,403].includes(err.status)) lock();
+            if ([401,403,404].includes(err.status)) lock();
             setError(err.fields?.detail || (err.status === 409 ? "La ficha cambió. Vuelve a abrirla." : "No se pudo completar la operación. Revisa los campos y vuelve a intentarlo."));
         } finally {
             if (pending.current === controller) { pending.current = null; setBusy(false); }
         }
     }
-    function unlock(method, proof) {
+    function unlock(requestId) {
         run(async call => {
-            const result = await call("unlock/", {method, proof});
+            const started = performance.now();
+            const result = await call("unlock/", {request_id: requestId});
             grant.current = result.grant;
             clearTimeout(timer.current);
-            timer.current = setTimeout(lock, Math.max(0, Math.min(300000, Date.parse(result.expires_at) - Date.now())));
+            const remaining = Date.parse(result.expires_at) - Date.parse(result.server_time) - (performance.now() - started);
+            if (!(remaining > 0)) {lock(); return;}
+            setExpires(result.expires_at);
+            timer.current = setTimeout(lock, Math.min(600000, remaining));
             try { setCatalog(await call("catalog/")); }
             catch (err) {
                 if (err.name === "AbortError") return;
@@ -144,15 +128,15 @@ export default function VaultModule({mfa = false}) {
     const rows = catalog?.entries.filter(row => (!company || row.company === company) && (!kind || row.kind === kind));
     const names = new Map(catalog?.companies.map(row => [row.id, row.name]));
     return <section className="bold-vault" aria-label="Credenciales">
-        <header><h1><KeyRound/> Credenciales</h1>{catalog && <button onClick={lock}><LockKeyhole size={16}/> Bloquear</button>}</header>
+        <header><div><h1><KeyRound/> Credenciales</h1>{expires && <small><ShieldCheck size={14}/> Acceso hasta las {new Date(expires).toLocaleTimeString("es", {hour:"2-digit",minute:"2-digit"})}</small>}</div>{catalog && <button onClick={lock}><LockKeyhole size={16}/> Bloquear</button>}</header>
         {error && <p role="alert">{error}</p>}
-        {!catalog ? <UnlockForm submit={unlock} busy={busy} mfa={mfa}/> :
+        {!catalog ? <VaultGate key={gateVersion} reader={reader} open={unlock} opening={busy}/> :
             entry ? <EntryForm key={entry.id || "new"} entry={entry} catalog={catalog} busy={busy} save={save} close={() => setEntry(null)}
                 remove={() => run(async call => {await call("entries/" + entry.id + "/remove/", {revision: entry.revision}); setEntry(null); setCatalog(await call("catalog/"));})}/> :
             <div className="vault-panel vault-directory">
                 <div className="vault-actions"><button className="vault-primary" disabled={busy || !catalog.companies.length} onClick={() => setEntry({
                     label: "", kind: kind || "hosting", company: company || catalog.companies[0].id, fields: newFields()
-                })}>Nueva credencial</button><button disabled={busy} onClick={() => setAdding(!adding)}>Añadir empresa</button></div>
+                })}><Plus/>Nueva credencial</button><button disabled={busy} onClick={() => setAdding(!adding)}><Building2/>Añadir empresa</button></div>
                 {adding && <form onSubmit={event => {
                     event.preventDefault(); const name = event.currentTarget.elements.name.value;
                     run(async call => {const row = await call("companies/", {name}); setCatalog(await call("catalog/")); setCompany(row.id); setAdding(false);});
@@ -163,8 +147,9 @@ export default function VaultModule({mfa = false}) {
                     <option value="">Todos los tipos</option>{Object.entries(catalog.kinds).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
                 </select></label></div>
                 {!rows.length && <p>{catalog.companies.length ? "Sin credenciales para esta selección." : "Añade la empresa que compartió la primera credencial."}</p>}
+                <p className="vault-count">{rows.length === 1 ? "1 credencial" : rows.length + " credenciales"}</p>
                 <ul>{rows.map(row => <li key={row.id}><div><strong>{row.label}</strong><small>{names.get(row.company)} · {catalog.kinds[row.kind]}</small></div>
-                    <button disabled={busy} aria-label={"Abrir " + row.label} onClick={() => run(async call => setEntry(await call("entries/" + row.id + "/open/")))}>Abrir</button></li>)}</ul>
+                    <button disabled={busy} aria-label={"Abrir " + row.label} onClick={() => run(async call => setEntry(await call("entries/" + row.id + "/open/")))}>Abrir<ArrowRight/></button></li>)}</ul>
             </div>}
     </section>;
 }

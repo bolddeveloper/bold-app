@@ -1,4 +1,5 @@
 from django.urls import path
+from .meet_access import AccessView, ApproveView
 from .meet_history import ConsentView, HistoryView, ReferenceView
 from .oauth import ConnectionView, StartView, CallbackView
 from .views import FilesView, FileView, CopyView, UploadView, DownloadView, DrivesView, PermissionsView, PermissionView, MoveView, AboutView, PreviewView, ThumbnailView
@@ -8,6 +9,8 @@ from .published import PublishedViewView
 
 urlpatterns = [
     path("meet-history/", HistoryView.as_view()),
+    path("meet-history/access/", AccessView.as_view()),
+    path("meet-history/access/<uuid:request_id>/approve/", ApproveView.as_view()),
     path("meet-history/consent/", ConsentView.as_view()),
     path("meet-history/<int:pk>/reference/", ReferenceView.as_view()),
     path("connection/", ConnectionView.as_view()),

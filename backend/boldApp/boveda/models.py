@@ -34,5 +34,7 @@ class Credential(UUIDPrimaryKeyModel):
 class VaultGrant(models.Model):
     session = models.OneToOneField("boldApp_autenticacion.AuthSession", on_delete=models.CASCADE)
     assignment = models.ForeignKey("boldApp_core.PositionAssignment", on_delete=models.CASCADE)
-    digest = models.CharField(max_length=64)
+    request_id = models.UUIDField(null=True, unique=True)
+    approved_by = models.ForeignKey("boldApp_core.PositionAssignment", null=True, related_name="+", on_delete=models.CASCADE)
+    digest = models.CharField(max_length=64, blank=True)
     expires_at = models.DateTimeField()

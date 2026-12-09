@@ -1,24 +1,60 @@
-.bold-vault { padding: clamp(12px,3vw,28px); overflow:auto; min-width:0; height:100%; color:var(--text,inherit); }
-.bold-vault header,.bold-vault li,.bold-vault h1,.bold-vault h2,.bold-vault button,.vault-actions,.vault-filters { display:flex; align-items:center; gap:10px; }
-.bold-vault header,.bold-vault li { justify-content:space-between; }
-.bold-vault header,.vault-panel { max-width:56rem; }
-.bold-vault h1 { font-size:1.5rem; }
-.bold-vault h2 { font-size:1.1rem; margin:0; }
-.vault-panel { display:grid; gap:16px; border:1px solid var(--border,#8888); background:var(--surface,transparent); padding:clamp(14px,2vw,24px); }
-.bold-vault form.vault-panel { max-width:37rem; }
-.bold-vault label,.bold-vault fieldset,.vault-field,.vault-directory form { display:grid; gap:7px; min-width:0; }
-.bold-vault fieldset { border:0; margin:0; padding:0; gap:16px; }
-.bold-vault input,.bold-vault select,.bold-vault textarea,.bold-vault button,.vault-mask { min-height:44px; padding:8px 12px; font:inherit; color:inherit; border:1px solid var(--border,#8888); background:var(--surface,transparent); box-sizing:border-box; }
-.bold-vault input,.bold-vault select,.bold-vault textarea { width:100%; }
-.bold-vault select option { color:CanvasText; background:Canvas; }
-.bold-vault button { cursor:pointer; justify-content:center; width:fit-content; }
-.bold-vault button:disabled { cursor:default; opacity:.55; }
-.bold-vault .vault-primary { background:#ab242b; color:white; }
-.vault-actions,.vault-filters { flex-wrap:wrap; }
-.vault-filters label { flex:1 1 12rem; }
-.vault-field,.bold-vault li { border-top:1px solid var(--border,#8888); padding-block:12px; }
-.bold-vault ul { list-style:none; margin:0; padding:0; }
-.bold-vault li div { min-width:0; overflow-wrap:anywhere; }
-.bold-vault small { display:block; }
-.bold-vault textarea { resize:vertical; min-height:4em; }
-.bold-vault :focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.bold-vault {
+    --vault-line:color-mix(in srgb,var(--bold_line,#bfc3cb) 77%,transparent);
+    --vault-accent:var(--bold_red_dark,#b5262f);
+    height:100%;overflow:auto;min-width:0;box-sizing:border-box;
+    padding:clamp(14px,3vw,36px);color:var(--bold_text,#21232a);
+}
+.bold-vault * {box-sizing:border-box}
+.bold-vault>header,.bold-vault>.vault-panel,.bold-vault>[role] {max-width:60rem;margin-inline:auto}
+.bold-vault>header,.bold-vault li,.bold-vault h1,.bold-vault h2,.bold-vault button,.vault-actions,.vault-filters,.vault-request form {display:flex;align-items:center;gap:9px}
+.bold-vault>header,.bold-vault li {justify-content:space-between}
+.bold-vault>header {margin-bottom:18px;flex-wrap:wrap}
+.bold-vault h1 {margin:0;font-size:clamp(1.45rem,2.2vw,1.9rem);letter-spacing:-.035em}
+.bold-vault h2 {font-size:1.1rem;margin:0}
+.bold-vault :is(p,small) {margin:0;color:var(--bold_muted,#555e69);line-height:1.55}
+.bold-vault small {display:block;margin-top:3px}
+.bold-vault header small {display:flex;align-items:center;gap:5px}
+.vault-panel {
+    display:grid;gap:16px;padding:clamp(16px,2.4vw,28px);min-width:0;
+    border:1px solid var(--vault-line);border-radius:20px;background:var(--bold_surface,#fff);
+    box-shadow:0 4px 20px #0000000d;
+}
+.vault-panel+.vault-panel {margin-top:16px}
+.vault-gate {display:flex;align-items:flex-start;gap:16px}
+.vault-gate p {max-width:62ch;margin:6px 0 16px}
+.vault-symbol {flex:none;border-radius:16px;width:50px;height:50px;display:grid;place-items:center;background:color-mix(in srgb,var(--bold_red,#df3232) 13%,var(--bold_surface,#fff))}
+.bold-vault form.vault-editor {max-width:45rem}
+.bold-vault label,.bold-vault fieldset,.vault-field,.vault-directory form {display:grid;gap:7px;min-width:0}
+.bold-vault label,.vault-count {font-size:.88rem}
+.bold-vault fieldset {border:0;margin:0;padding:0;gap:16px}
+.bold-vault :is(input,select,textarea,button),.vault-mask {
+    min-height:44px;max-width:100%;padding:8px 13px;font:inherit;color:inherit;
+    border:1px solid var(--vault-line);border-radius:12px;background:var(--bold_surface,#fff);
+    transition:background-color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .1s ease;
+}
+.bold-vault :is(input,select,textarea) {width:100%;min-width:0}
+.bold-vault select {cursor:pointer}
+.bold-vault select option {color:CanvasText;background:Canvas}
+.bold-vault button {cursor:pointer;justify-content:center;width:fit-content;font-weight:600}
+.bold-vault button svg {width:17px;height:17px;flex:none}
+.bold-vault button:disabled {cursor:default;opacity:.55}
+.bold-vault .vault-primary {background:var(--vault-accent);border-color:transparent;color:white}
+.vault-actions,.vault-filters,.vault-request,.vault-request form {flex-wrap:wrap}
+.vault-filters label {flex:1 1 12rem}
+.vault-field,.bold-vault li,.vault-filters,.vault-directory form {
+    border:1px solid var(--vault-line);border-radius:15px;background:var(--bold_surface_soft,#f4f5f7);padding:14px;
+}
+.bold-vault ul {display:grid;gap:8px;list-style:none;margin:0;padding:0}
+.bold-vault li div {min-width:0;overflow-wrap:anywhere}
+.bold-vault textarea {resize:vertical;min-height:5em}
+.bold-vault .vault-mask {display:flex;align-items:center;letter-spacing:.12em;color:var(--bold_muted,#555e69)}
+.bold-vault :focus-visible {outline:2px solid var(--bold_red,#cf2e30);outline-offset:3px}
+.bold-vault [role=alert] {padding:12px;border-radius:12px;border-inline-start:3px solid var(--bold_red,#cf2e30);background:var(--bold_surface_soft,#f4f5f7);margin-bottom:12px}
+.bold-vault button:active:not(:disabled) {transform:translateY(1px)}
+@media(hover:hover) {
+    .bold-vault :is(button,select):hover:not(:disabled) {background:var(--bold_hover,#eceef1);border-color:var(--bold_muted,#626873)}
+    .bold-vault .vault-primary:hover:not(:disabled) {background:color-mix(in srgb,var(--vault-accent) 88%,black)}
+    .bold-vault li:focus-within,.bold-vault li:hover {border-color:var(--bold_muted,#626873)}
+}
+@media(max-width:560px) {.vault-gate {flex-direction:column}.vault-filters {align-items:stretch}.vault-request form {align-items:flex-end}.vault-filters label {flex-basis:100%}}
+@media(prefers-reduced-motion:reduce) {.bold-vault * {transition:none!important;transform:none!important}}

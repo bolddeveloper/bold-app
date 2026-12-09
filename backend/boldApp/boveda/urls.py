@@ -1,7 +1,9 @@
 from django.urls import path
-from . import views
+from . import access, views
 
 urlpatterns = [
+    path("access/", access.RequestAccess.as_view()),
+    path("access/<uuid:request_id>/approve/", access.ApproveAccess.as_view()),
     path("unlock/", views.Unlock.as_view()),
     path("lock/", views.Lock.as_view()),
     path("catalog/", views.Catalog.as_view()),

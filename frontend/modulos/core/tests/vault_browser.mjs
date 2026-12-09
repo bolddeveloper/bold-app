@@ -19,19 +19,26 @@ try {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     const catalog = {companies:[],kinds:{hosting:"Hosting",shopify:"Shopify"},entries:[]};
-    let fields;
+    let fields, ticketState = "locked", approvals = 0, catalogReads = 0;
     const value = " credencial ficticia /api/v2/media/images/00000000-0000-4000-8000-000000000000/ ";
     await page.route("**/*", async route => {
         const {origin:site,pathname} = new URL(route.request().url());
         if (site !== origin) return route.abort();
         if (!pathname.startsWith("/api/v2/vault/")) return route.continue();
-        const body = route.request().postDataJSON();
+        const body = route.request().postData() ? route.request().postDataJSON() : {};
         let result;
         switch (pathname.slice("/api/v2/vault/".length)) {
+            case "access/":
+                if (route.request().method() === "POST") ticketState="pending";
+                result={state:ticketState, request_id:"fixture-ticket", reader:true, can_approve:true,
+                    pending:ticketState === "pending" ? [{id:"fixture-ticket",name:"Empleado ficticio",unit:"IT"}] : []}; break;
+            case "access/fixture-ticket/approve/":
+                assert.equal(body.code,"123456"); ticketState="approved"; approvals++;
+                result={state:"approved",request_id:"fixture-ticket",reader:true,can_approve:true,pending:[]}; break;
             case "unlock/":
-                assert.equal(body.proof, "ficticia");
-                result = {grant:"fixture",expires_at:new Date(Date.now()+300000).toISOString()}; break;
-            case "catalog/": result=catalog; break;
+                assert.equal(body.request_id, "fixture-ticket"); assert.equal(ticketState,"approved");
+                result = {grant:"fixture",server_time:new Date().toISOString(),expires_at:new Date(Date.now()+600000).toISOString()}; break;
+            case "catalog/": assert.equal(approvals,1); catalogReads++; result=catalog; break;
             case "companies/":
                 result = {id:"company",name:body.name}; catalog.companies.push(result); break;
             case "entries/":
@@ -39,14 +46,19 @@ try {
                 result={id:"entry",label:body.label,company:body.company,kind:body.kind,revision:1};
                 catalog.entries.push(result); break;
             case "entries/entry/open/": result={...catalog.entries[0],fields}; break;
-            case "lock/": result={}; break;
+            case "lock/": ticketState="locked"; result={}; break;
             default: throw new Error("Ruta inesperada");
         }
         await route.fulfill({json:result,headers:{"Cache-Control":"private, no-store"}});
     });
     await page.goto(origin + "/tests/fixtures/vault-preview.html", {waitUntil:"commit", timeout:60000});
-    await page.getByLabel("Contraseña de BOLD", {exact:true}).fill("ficticia");
-    await page.getByRole("button", {name:"Desbloquear"}).click();
+    assert.equal(await page.getByLabel("Contraseña de BOLD", {exact:true}).count(),0);
+    await page.getByRole("button", {name:"Solicitar acceso"}).click();
+    await page.getByRole("button", {name:"Revisar solicitud"}).click();
+    await page.getByLabel("Código de tu autenticador").fill("123456");
+    await page.getByRole("button", {name:"Autorizar 10 min"}).click();
+    assert.equal(catalogReads,0);
+    await page.getByRole("button", {name:"Abrir gestor"}).click();
     await page.getByRole("button", {name:"Añadir empresa"}).click();
     await page.getByLabel("Nombre de la empresa").fill("Empresa ficticia");
     await page.getByRole("button",{name:"Guardar empresa"}).click();
@@ -62,14 +74,17 @@ try {
     await page.getByRole("button",{name:"Abrir Tienda de prueba"}).click();
     await page.getByRole("heading",{name:"Ficha de acceso"}).waitFor();
     assert.equal(await page.locator("textarea").count(),0);
+    await page.evaluate(()=>document.documentElement.classList.add("theme_dark"));
     await page.getByRole("button",{name:"Mostrar y editar"}).nth(1).click();
     assert.equal(await page.getByLabel("Valor de Contraseña").inputValue(),value);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+    await page.setViewportSize({width:1280,height:800});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
     await page.evaluate(()=>window.dispatchEvent(new Event("pagehide")));
     await page.getByRole("heading",{name:"Gestor bloqueado"}).waitFor();
     assert.equal(await page.locator("textarea").count(),0);
     await page.reload();
-    await page.getByRole("button",{name:"Desbloquear"}).waitFor();
+    await page.getByRole("button",{name:"Solicitar acceso"}).waitFor();
     assert.equal(await page.evaluate(()=>localStorage.length + sessionStorage.length),0);
     await page.goto(origin + "/tests/fixtures/vault-preview.html?qr");
     const canvas = page.getByRole("img",{name:"Código QR para vincular este autenticador"});

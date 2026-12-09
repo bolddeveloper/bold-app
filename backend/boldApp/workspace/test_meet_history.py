@@ -10,11 +10,12 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIClient, APIRequestFactory
 
-from boldApp.autenticacion.services import create_session
+from boldApp.autenticacion.models import AuthMFAMethod
+from boldApp.autenticacion.services import create_session, encrypt_secret, generate_totp_secret, totp_code
 from boldApp.core.models import Employee, JobRole, OrganizationalUnit, Position, PositionAssignment, UserAccount
 from boldApp.mcp.catalog import operations
 from .google_config import SCOPES
-from .models import GoogleConnection, MeetRecord, MeetSync
+from .models import GoogleConnection, MeetAccess, MeetAuthorities, MeetRecord, MeetSync
 from .tasks import schedule_meet_sync, sync_meet_page
 
 
@@ -37,8 +38,11 @@ class MeetHistoryTests(TestCase):
 
     def setUp(self):
         cache.clear()
-        _, it, self.it = self.member("IT")
-        _, _, self.management = self.member("Dirección", direction=True)
+        self.head, it, self.it = self.member("IT")
+        self.support, _, self.management = self.member("Dirección", direction=True)
+        self.support.email = "soporte@bold.gt"
+        self.support.save(update_fields=["email"])
+        MeetAuthorities.objects.update_or_create(pk=1, defaults={"support":self.support, "it_head":it.position})
         self.user, self.assignment, self.employee = self.member("Otro IT", owner=True)
         config = override_settings(MEET_HISTORY_IT_UNIT_ID=str(it.position.unit_id))
         config.enable()
@@ -55,11 +59,30 @@ class MeetHistoryTests(TestCase):
         return MeetRecord.objects.create(organizer=self.user, conference="conferenceRecords/test",
                                          started=self.consent, ended=self.now)
 
+    def enroll_mfa(self, user):
+        secret = generate_totp_secret()
+        AuthMFAMethod.objects.create(user_account=user, method_type="totp", is_active=True, secret_encrypted=encrypt_secret(secret))
+        return totp_code(secret)
+
+    def request_access(self, client):
+        response = client.post(self.base + "access/", {}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["state"], "pending")
+        return MeetAccess.objects.get(session__user_account=client.handler._force_user, assignment_id=client._credentials['HTTP_X_ASSIGNMENT_ID']).request_id
+
+    def approve(self, client, ticket, code):
+        return client.post(f"{self.base}access/{ticket}/approve/", {"code":code}, format="json")
+
     def test_only_allowed_departments_read_or_edit_even_for_a_record_owner(self):
         record = self.record()
         path = f"{self.base}{record.pk}/reference/"
         update = {"reference":"Proyecto Delta", "revision":1}
-        for client in (self.it, self.management):
+        for client, signer in ((self.it, self.support), (self.management, self.head)):
+            self.assertEqual(client.get(self.base).status_code, 403)
+            self.assertEqual(client.patch(path, update, format="json").status_code, 403)
+            ticket = self.request_access(client)
+            approver = self.management if signer == self.support else self.it
+            self.assertEqual(self.approve(approver, ticket, self.enroll_mfa(signer)).status_code, 200)
             listing = client.get(self.base)
             self.assertEqual(listing.status_code, 200)
             self.assertIn("no-store", listing["Cache-Control"])
@@ -76,6 +99,58 @@ class MeetHistoryTests(TestCase):
         self.assertEqual(self.employee.get(self.base).status_code, 403)
         self.assertIn(APIClient().get(self.base).status_code, (401, 403))
         self.assertFalse(any("meet-history" in op.path for op in operations().values()))
+
+    def test_approval_is_session_scoped_single_use_and_expires_without_renewal(self):
+        ticket = self.request_access(self.it)
+        otp = self.enroll_mfa(self.support)
+        self.assertEqual(self.approve(self.management, ticket, "password").status_code, 400)
+        self.assertEqual(self.approve(self.employee, ticket, otp).status_code, 403)
+        self.assertEqual(self.approve(self.management, ticket, otp).status_code, 200)
+        self.assertEqual(self.approve(self.management, ticket, otp).status_code, 404)
+        grant = MeetAccess.objects.get(request_id=ticket)
+        self.assertGreater(grant.expires_at, timezone.now() + timedelta(minutes=9))
+        self.assertLessEqual(grant.expires_at, timezone.now() + timedelta(minutes=10))
+        self.it.post(self.base + "access/", {}, format="json")
+        grant.refresh_from_db()
+        expires = grant.expires_at
+        self.assertEqual(self.it.get(self.base).status_code, 200)
+        grant.refresh_from_db()
+        self.assertEqual(grant.expires_at, expires)
+        other_session = APIClient()
+        _, session = create_session(self.head, APIRequestFactory().get("/"))
+        other_session.force_authenticate(self.head, session)
+        other_session.credentials(**self.it._credentials)
+        self.assertEqual(other_session.get(self.base).status_code, 403)
+        MeetAccess.objects.update(expires_at=timezone.now())
+        self.assertEqual(self.it.get(self.base).status_code, 403)
+        fresh = self.request_access(self.it)
+        self.assertNotEqual(fresh, ticket)
+        self.assertEqual(self.approve(self.management, fresh, otp).status_code, 400)
+        self.assertEqual(self.it.delete(self.base + "access/").status_code, 204)
+        self.assertEqual(self.approve(self.management, fresh, otp).status_code, 404)
+
+    def test_it_request_approved_by_support_closes_at_ten_minutes(self):
+        MeetAuthorities.objects.update(it_head=None)
+        ticket = self.request_access(self.it)
+        start = timezone.now()
+        with patch("django.utils.timezone.now", return_value=start):
+            self.assertEqual(self.approve(self.management, ticket, self.enroll_mfa(self.support)).status_code, 200)
+        self.assertEqual(MeetAccess.objects.get(request_id=ticket).expires_at, start + timedelta(minutes=10))
+        with patch("django.utils.timezone.now", return_value=start + timedelta(seconds=599)):
+            self.assertEqual(self.it.get(self.base).status_code, 200)
+        with patch("django.utils.timezone.now", return_value=start + timedelta(minutes=10)):
+            self.assertEqual(self.it.get(self.base).status_code, 403)
+
+    def test_department_member_cannot_approve_and_revocation_removes_access(self):
+        ticket = self.request_access(self.it)
+        MeetAuthorities.objects.update(it_head=None)
+        code = self.enroll_mfa(self.head)
+        self.assertEqual(self.approve(self.it, ticket, code).status_code, 403)
+        self.assertEqual(self.it.get(self.base + "access/").data["pending"], [])
+        self.assertEqual(self.approve(self.management, ticket, self.enroll_mfa(self.support)).status_code, 200)
+        self.assertEqual(self.it.get(self.base).status_code, 200)
+        MeetAuthorities.objects.update(support=None)
+        self.assertEqual(self.it.get(self.base).status_code, 403)
 
     @patch("boldApp.workspace.oauth.requests.get")
     @patch("boldApp.workspace.oauth.requests.post")

@@ -619,6 +619,7 @@ export const messagingReleaseNotes = [
 
 export function getReleaseNotes(assignment) {
     return [
+        ...(assignment?.vault_enabled || assignment?.vault_approval_only ? [vaultAccessNote] : []),
         ...(assignment?.vault_enabled === true ? [vaultNote] : []),
         ...(assignment?.assistant_enabled===true?assistantReleaseNotes:[]),
         ...(assignment?.reports_enabled===true?[reportsReleaseNotes[0]]:[]),
@@ -626,17 +627,30 @@ export function getReleaseNotes(assignment) {
     ].sort((a,b)=>b.date.localeCompare(a.date));
 }
 
+const vaultAccessNote = {
+    id:"2026-12-09-credenciales-aprobacion", date:"2026-12-09", category:"Seguridad", icon:"update",
+    title:"Autorización MFA para abrir Credenciales", summary:"Cada apertura del gestor requiere una solicitud de IT y la aprobación de soporte o de la jefatura de IT.",
+    sections:[{title:"Solicitar y autorizar",items:["Abre la llave de la barra superior y solicita acceso. El autorizador revisa tu nombre y departamento e introduce su propio código desde Credenciales. Después, comprueba la autorización y abre el gestor."]},
+        {title:"Trabajar con las fichas",items:["Filtra por empresa o servicio y revela únicamente el campo que necesitas. La autorización dura hasta diez minutos desde su aprobación. Al ocultar la pestaña se cierra el gestor."]}],
+};
+
 const vaultNote = {
     id: "2026-12-09-credenciales-it", date: "2026-12-09", category: "Nueva función", icon: "update",
     title: "Credenciales de clientes para IT",
     summary: "Guarda y consulta los accesos de cada empresa desde el botón de llave en la barra superior.",
     sections: [
         {title: "Organiza los accesos", items: ["Selecciona la empresa y el tipo de servicio. Puedes añadir campos propios para cada plataforma y actualizar la ficha cuando cambie una contraseña."]},
-        {title: "Acceso temporal", items: ["Confirma tu contraseña de BOLD o un código del autenticador. Puedes bloquear el gestor en cualquier momento. Al ocultar la pestaña o vencer los cinco minutos se cierra la ficha."]},
+        {title: "Acceso temporal", items: ["Puedes bloquear el gestor en cualquier momento. Al ocultar la pestaña o vencer la autorización se cierra la ficha."]},
     ],
 };
 
 export const releaseNotes = [
+    {
+        id:"2026-12-09-registro-meet-acceso-temporal", date:"2026-12-09", category:"Seguridad", icon:"profile",
+        title:"Acceso temporal al registro de Meet", summary:"IT y Dirección pueden solicitar diez minutos de consulta desde el calendario.",
+        sections:[{title:"Cómo abrir el historial",items:["En Registro de Meet, pulsa Solicitar acceso. Soporte o la jefatura de IT revisan tu nombre y departamento, y confirman con su autenticador desde su propia sesión."]},
+            {title:"Durante la consulta",items:["Comprueba la autorización para ver el historial, buscar reuniones y editar referencias. Puedes bloquearlo al terminar y el acceso caduca automáticamente."]}],
+    },
     {
         id:"2026-12-09-registro-meet", date:"2026-12-09", category:"Nueva función", icon:"update",
         title:"Registro de reuniones de Google Meet", summary:"Desde Perfil → Conectores puedes autorizar el registro de las reuniones que organizas con tu cuenta corporativa.",

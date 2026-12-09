@@ -47,7 +47,15 @@ class ReaderView(PrivateView):
             raise PermissionDenied("El registro de reuniones está reservado a IT y Dirección.")
 
 
-class HistoryView(ReaderView):
+class UnlockedView(ReaderView):
+    def check_permissions(self, request):
+        super().check_permissions(request)
+        from .meet_access import active_grant
+        if not active_grant(request):
+            raise PermissionDenied("El registro está bloqueado. Solicita autorización temporal.")
+
+
+class HistoryView(UnlockedView):
     def get(self, request):
         rows = MeetRecord.objects.select_related("organizer__employee")
         search = request.query_params.get("search", "").strip()[:160]
@@ -61,7 +69,7 @@ class HistoryView(ReaderView):
         } for row in page])
 
 
-class ReferenceView(ReaderView):
+class ReferenceView(UnlockedView):
 
     def patch(self, request, pk):
         form = ReferenceInput(data=request.data)

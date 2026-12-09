@@ -1,5 +1,6 @@
 from datetime import timedelta
 from uuid import uuid4
+from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 from django.conf import settings
@@ -14,6 +15,7 @@ from boldApp.autenticacion.services import encrypt_secret, generate_totp_secret,
 from boldApp.core.models import Employee, JobRole, OrganizationalUnit, Position, PositionAssignment, UserAccount
 from boldApp.core.serializers import AssignmentDirectorySerializer
 from boldApp.mcp.catalog import operations
+from boldApp.workspace.models import MeetAccess, MeetAuthorities
 from .models import Credential, VaultGrant
 
 
@@ -45,8 +47,15 @@ class VaultTests(TestCase):
         self.user, self.it = self.member("IT")
         self.boss, self.outside = self.member("Dirección", owner=True)
         self.client, self.session = self.browser(self.user, self.it)
+        self.boss.email = "soporte@bold.gt"
+        self.boss.save(update_fields=["email"])
+        unit = self.outside.position.unit
+        unit.is_control_plane = True
+        unit.save(update_fields=["is_control_plane"])
+        self.signer, _ = self.browser(self.boss, self.outside)
+        MeetAuthorities.objects.update_or_create(pk=1, defaults={"support": self.boss, "it_head": self.it.position})
         self.key = Fernet.generate_key()
-        config = override_settings(VAULT_IT_UNIT_ID=str(self.it.position.unit_id), VAULT_KEYS=[self.key],
+        config = override_settings(VAULT_IT_UNIT_ID=str(self.it.position.unit_id), MEET_HISTORY_IT_UNIT_ID=str(self.it.position.unit_id), VAULT_KEYS=[self.key],
                                    AUTH_ENCRYPTION_KEY=uuid4().hex)
         config.enable()
         self.addCleanup(config.disable)
@@ -57,9 +66,18 @@ class VaultTests(TestCase):
         return response
 
     def unlock(self):
-        response = self.call("unlock/", {"method":"password", "proof":self.password})
+        ticket = self.call("access/").json()["request_id"]
+        self.assertEqual(self.approve(ticket).status_code, 200)
+        response = self.call("unlock/", {"request_id": ticket})
         self.assertEqual(response.status_code, 200)
         return response.json()["grant"]
+
+    def approve(self, ticket, code=None, client=None):
+        if code is None:
+            secret = generate_totp_secret()
+            AuthMFAMethod.objects.create(user_account=self.boss, method_type="totp", is_active=True, secret_encrypted=encrypt_secret(secret))
+            code = totp_code(secret)
+        return self.call(f"access/{ticket}/approve/", {"code":code}, client or self.signer)
 
     def entry(self, grant):
         company = self.call("companies/", {"grant":grant, "name":"Empresa de prueba"}).json()["id"]
@@ -90,7 +108,8 @@ class VaultTests(TestCase):
         audit = SystemAuditEvent.objects.filter(module_code="vault")
         self.assertTrue(audit.filter(event_type="vault.opened", actor_account=self.user, target_id=pk).exists())
         for record in audit:
-            self.assertEqual((record.metadata, record.changes), ({}, {}))
+            self.assertLessEqual(set(record.metadata), {"requester_assignment"})
+            self.assertEqual(record.changes, {})
 
     def test_department_revocation_csrf_session_binding_and_catalog_exclusion(self):
         self.assertTrue(AssignmentDirectorySerializer(self.it).data["vault_enabled"])
@@ -117,16 +136,64 @@ class VaultTests(TestCase):
         self.assertEqual(self.call("catalog/", {"grant":token}).status_code, 401)
 
     def test_totp_is_one_time_and_lock_and_expiry_are_enforced(self):
+        ticket = self.call("access/").json()["request_id"]
         secret = generate_totp_secret()
         AuthMFAMethod.objects.create(user_account=self.user, method_type="totp", is_active=True, secret_encrypted=encrypt_secret(secret))
-        proof = {"method":"totp", "proof":totp_code(secret)}
-        token = self.call("unlock/", proof).json()["grant"]
-        self.assertEqual(self.call("unlock/", proof).status_code, 400)
+        code = totp_code(secret)
+        self.assertEqual(self.call("unlock/", {"method":"totp", "proof":code}).status_code, 400)
+        self.assertEqual(self.call("unlock/", {"request_id":ticket}).status_code, 403)
+        self.assertEqual(self.approve(ticket, code, self.client).status_code, 200)
+        expires = VaultGrant.objects.get().expires_at
+        self.assertTrue(timezone.now()+timedelta(minutes=9) < expires <= timezone.now()+timedelta(minutes=10))
+        token = self.call("unlock/", {"request_id":ticket}).json()["grant"]
+        self.assertEqual(VaultGrant.objects.get().expires_at, expires)
+        self.assertEqual(self.call("unlock/", {"request_id":ticket}).status_code, 403)
         self.assertEqual(self.call("lock/", {"grant":token}).status_code, 204)
         self.assertEqual(self.call("catalog/", {"grant":token}).status_code, 403)
+        new_ticket = self.call("access/").json()["request_id"]
+        self.assertEqual(self.approve(new_ticket, code, self.client).status_code, 400)
         token = self.unlock()
         VaultGrant.objects.update(expires_at=timezone.now()-timedelta(seconds=1))
         self.assertEqual(self.call("catalog/", {"grant":token}).status_code, 403)
+
+    def test_support_approval_expires_at_ten_minutes_even_after_use(self):
+        MeetAuthorities.objects.update(it_head=None)
+        ticket = self.call("access/").json()["request_id"]
+        self.assertEqual(self.call("catalog/").status_code, 403)
+        start = timezone.now()
+        with patch("django.utils.timezone.now", return_value=start):
+            self.assertEqual(self.approve(ticket).status_code, 200)
+            grant = self.call("unlock/", {"request_id": ticket}).json()["grant"]
+        self.assertEqual(VaultGrant.objects.get(request_id=ticket).expires_at, start + timedelta(minutes=10))
+        with patch("django.utils.timezone.now", return_value=start + timedelta(seconds=599)):
+            self.assertEqual(self.call("catalog/", {"grant": grant}).status_code, 200)
+        with patch("django.utils.timezone.now", return_value=start + timedelta(minutes=10)):
+            self.assertEqual(self.call("catalog/", {"grant": grant}).status_code, 403)
+
+    def test_support_can_approve_only_and_meet_grants_do_not_unlock_vault(self):
+        self.assertTrue(AssignmentDirectorySerializer(self.outside).data["vault_approval_only"])
+        self.assertFalse(self.signer.get(self.base+"access/").json()["reader"])
+        self.assertEqual(self.call("access/", client=self.signer).status_code, 403)
+        ticket = self.call("access/").json()["request_id"]
+        MeetAccess.objects.create(session=self.session, assignment=self.it, approved_by=self.outside,
+                                  expires_at=timezone.now()+timedelta(minutes=9))
+        self.assertEqual(self.call("unlock/", {"request_id":ticket}).status_code, 403)
+        self.assertEqual(self.approve(ticket, "not-a-code").status_code, 400)
+        self.assertEqual(self.approve(ticket).status_code, 200)
+        token = self.call("unlock/", {"request_id":ticket}).json()["grant"]
+        self.assertEqual(self.call("catalog/", {"grant":token}, self.signer).status_code, 403)
+        MeetAuthorities.objects.update(support=None)
+        self.assertEqual(self.call("catalog/", {"grant":token}).status_code, 403)
+
+    def test_ordinary_it_user_and_legacy_grant_cannot_unlock(self):
+        MeetAuthorities.objects.update(it_head=None)
+        VaultGrant.objects.create(session=self.session,assignment=self.it,digest="legacy",expires_at=timezone.now()+timedelta(minutes=5))
+        self.assertEqual(self.call("unlock/", {"method":"password","proof":self.password}).status_code, 400)
+        ticket = self.call("access/").json()["request_id"]
+        self.assertEqual(self.approve(ticket, "123456", self.client).status_code, 403)
+        self.assertEqual(self.client.get(self.base+"access/").json()["pending"], [])
+        self.assertEqual(self.client.delete(self.base+"access/").status_code, 204)
+        self.assertEqual(self.approve(ticket).status_code, 404)
 
     def test_cipher_binding_wrong_key_rotation_and_disabled_default(self):
         token = self.unlock()

@@ -1,7 +1,75 @@
-.meet_history {padding:clamp(12px,3vw,26px);max-height:100%;overflow:auto;color:var(--bold_text,inherit)}
-.meet_history header,.meet_history form,.meet_history nav {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
-.meet_history label {display:grid;gap:4px}
-.meet_history input,.meet_history button {font:inherit;color:inherit;background:var(--bold_surface,transparent);border:1px solid var(--bold_line,#8888);padding:8px 12px;min-height:44px;max-width:100%}
-.meet_history ul {padding:0;list-style:none}
-.meet_history li {display:grid;gap:5px;padding:12px 0;border-top:1px solid var(--bold_line,#8888);overflow-wrap:anywhere}
-.meet_history li button {justify-self:start}
+.meet_history {
+    --meet-border: color-mix(in srgb,var(--bold_line) 75%,transparent);
+    --meet-accent: var(--bold_red_dark,#b82330);
+    margin: 0 auto;
+    width: 100%;
+    max-width: 1140px;
+    padding: clamp(14px,3vw,36px);
+    box-sizing: border-box;
+    color: var(--bold_text);
+    overflow-wrap: anywhere;
+}
+.meet_history *, .meet_history *::before {box-sizing:border-box}
+.meet_history h2,.meet_history h3,.meet_history p {margin:0}
+.meet_history h2 {font-size:clamp(1.4rem,2.2vw,1.9rem);letter-spacing:-.035em}
+.meet_history h3 {font-size:1.08rem}
+.meet_history p,.meet_history small {color:var(--bold_muted);line-height:1.5}
+.meet_history small {display:block;font-size:.85rem}
+.meet_heading,.meet_approvals>header,.meet_request,.meet_history nav,.meet_actions,.meet_status,.meet_meta,.meet_history form {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.meet_heading,.meet_approvals>header,.meet_request {justify-content:space-between}
+.meet_heading {margin-bottom:20px;gap:16px}
+.meet_heading p {margin-top:5px}
+.meet_history button,.meet_history input {
+    min-height:44px;max-width:100%;font:inherit;color:inherit;border:1px solid var(--meet-border);
+    background:var(--bold_surface);border-radius:12px;padding:8px 13px;
+    transition:border-color 160ms ease,background-color 160ms ease,box-shadow 160ms ease,transform 110ms ease;
+}
+.meet_history button {display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;font-weight:600}
+.meet_history input {display:block;width:100%;min-width:0}
+.meet_history button:disabled {opacity:.55;cursor:default}
+.meet_history button.meet_primary {background:var(--meet-accent);border-color:transparent;color:white}
+.meet_history :is(button,input):focus-visible {outline:2px solid var(--bold_red);outline-offset:3px}
+.meet_history button:active:not(:disabled) {transform:translateY(1px)}
+.meet_history svg {width:18px;height:18px;flex:none}
+.meet_gate,.meet_approvals,.meet_records {
+    background:var(--bold_surface);border:1px solid var(--meet-border);border-radius:20px;
+    padding:clamp(16px,2.5vw,28px);box-shadow:0 3px 14px #0000000d;
+}
+.meet_gate {display:flex;align-items:flex-start;gap:18px}
+.meet_symbol {display:grid;place-items:center;background:color-mix(in srgb,var(--bold_red) 12%,var(--bold_surface));color:var(--bold_text);width:48px;height:48px;border-radius:15px;flex:none}
+.meet_symbol svg {width:23px;height:23px}
+.meet_gate p {max-width:65ch;margin:6px 0 15px}
+.meet_history .meet_status {margin:0 0 12px;font-weight:600}
+.meet_approvals {margin-top:16px}
+.meet_approvals>header {margin-bottom:10px}
+.meet_history ul {list-style:none;padding:0;margin:0;display:grid;gap:9px}
+.meet_history form {align-items:flex-end}
+.meet_history label {display:grid;min-width:0;gap:5px;font-size:.88rem;font-weight:600}
+.meet_search label {flex:1 1 200px}
+.meet_search label>span {position:relative}
+.meet_search label svg {position:absolute;left:12px;top:13px;color:var(--bold_muted)}
+.meet_search input {padding-left:39px}
+.meet_summary {padding:16px 0 9px;font-size:.87rem}
+.meet_record,.meet_request {border:1px solid var(--meet-border);border-radius:14px;padding:12px 16px;background:var(--bold_surface_soft);transition:border-color 160ms ease,background-color 160ms ease}
+.meet_record {display:grid;grid-template-columns:minmax(120px,.7fr) minmax(120px,1fr) minmax(140px,1fr) minmax(140px,1fr);gap:14px;align-items:center}
+.meet_record form {grid-column:1/-1}
+.meet_date,.meet_meta span {display:flex;align-items:center;gap:7px}
+.meet_meta,.meet_date {color:var(--bold_muted);font-size:.86rem}
+.meet_meta {align-items:flex-start;flex-direction:column;gap:4px}
+.meet_reference {justify-self:start;text-align:left}
+.meet_empty {padding:24px 8px;text-align:center}
+.meet_history nav {justify-content:flex-end;margin-top:14px}
+.meet_history [role=alert] {padding:12px;margin:10px 0;background:var(--bold_surface_soft);border-radius:12px;border-inline-start:3px solid var(--bold_red)}
+@media (hover:hover) {
+    .meet_history button:hover:not(:disabled) {background:var(--bold_hover);border-color:var(--bold_muted)}
+    .meet_history button.meet_primary:hover:not(:disabled) {background:color-mix(in srgb,var(--meet-accent) 88%,black)}
+    .meet_record:hover {border-color:var(--bold_muted);background:var(--bold_surface)}
+}
+@media(max-width:900px) {.meet_record {grid-template-columns:1fr 1fr}}
+@media(max-width:560px) {
+    .meet_gate {flex-direction:column;gap:12px}
+    .meet_record {grid-template-columns:minmax(0,1fr);gap:8px}
+    .meet_meta {flex-direction:row;flex-wrap:wrap;gap:12px}
+    .meet_search label {flex-basis:100%}
+}
+@media(prefers-reduced-motion:reduce) {.meet_history * {transition:none!important;transform:none!important}}

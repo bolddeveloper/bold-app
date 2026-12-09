@@ -1,7 +1,5 @@
-import re
 import secrets
 import unicodedata
-from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
@@ -19,8 +17,7 @@ from rest_framework.views import APIView
 from boldApp.administrativo.services import record_system_event
 from boldApp.autenticacion.authentication import CookieSessionAuthentication
 from boldApp.autenticacion.models import AuthSession
-from boldApp.autenticacion.throttles import MFAEnrollmentThrottle, MFAThrottle
-from boldApp.autenticacion.services import consume_step_up_totp
+from .access import authority, tickets
 from boldApp.core.permissions import HasActiveAssignment
 from .models import Company, Credential, VaultGrant
 from .security import cipher, decrypt, digest, enabled, encrypt
@@ -66,10 +63,9 @@ class VaultView(APIView):
             raise serializers.ValidationError("Se esperaba un formulario.")
         if self.requires_grant:
             token = request.data.get("grant")
-            if not isinstance(token, str) or len(token) != 43 or not VaultGrant.objects.filter(
-                session=request.auth, assignment=request.assignment, expires_at__gt=timezone.now(),
-                digest=digest(token),
-            ).exists():
+            row = tickets().filter(session=request.auth, assignment=request.assignment, approved_by__isnull=False,
+                                   digest=digest(token)).first() if isinstance(token, str) and len(token) == 43 else None
+            if not row or not authority(row.approved_by):
                 raise PermissionDenied("Desbloquea el gestor para continuar.")
 
     def finalize_response(self, request, response, *args, **kwargs):
@@ -79,29 +75,22 @@ class VaultView(APIView):
 
 
 class Unlock(VaultView):
-    throttle_classes = [MFAThrottle, MFAEnrollmentThrottle]
     requires_grant = False
 
     @transaction.atomic
     @sensitive_variables()
     def post(self, request):
-        cipher()  # Fail before accepting a proof if storage cannot be used.
-        method, proof = request.data.get("method"), request.data.get("proof")
-        valid = False
-        if isinstance(proof, str) and 0 < len(proof) <= 1024:
-            if method == "password":
-                valid = request.user.check_password(proof)
-            elif method == "totp" and re.fullmatch(r"[0-9]{6}", proof):
-                valid, _ = consume_step_up_totp(request.user, proof)
-        if not valid:
-            audit(request, "unlock_failed", outcome="denied")
-            return Response({"detail": "No se pudo verificar tu identidad."}, status=400)
+        cipher()
+        request_id = serializers.UUIDField().run_validation(request.data.get("request_id"))
+        row = tickets().select_for_update(of=("self",)).filter(session=request.auth, assignment=request.assignment,
+                      request_id=request_id, approved_by__isnull=False, digest="").first()
+        if not row or not authority(row.approved_by):
+            raise PermissionDenied("Se requiere la aprobación MFA de esta solicitud.")
         token = secrets.token_urlsafe(32)
-        expires = min(timezone.now() + timedelta(minutes=5), request.auth.expires_at)
-        VaultGrant.objects.update_or_create(session=request.auth, defaults={
-            "assignment": request.assignment, "expires_at": expires, "digest": digest(token)})
+        row.digest = digest(token)
+        row.save(update_fields=["digest"])
         audit(request, "unlocked")
-        return Response({"grant": token, "expires_at": expires})
+        return Response({"grant": token, "expires_at": row.expires_at, "server_time": timezone.now()})
 
 
 class Lock(VaultView):

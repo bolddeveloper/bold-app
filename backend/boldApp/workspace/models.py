@@ -26,6 +26,20 @@ class MeetSync(models.Model):
     lease = models.UUIDField(null=True)
 
 
+class MeetAuthorities(models.Model):
+    """The designated support account and the IT leadership position, pinned by identity."""
+    support = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    it_head = models.ForeignKey("boldApp_core.Position", null=True, on_delete=models.SET_NULL)
+
+
+class MeetAccess(models.Model):
+    session = models.OneToOneField("boldApp_autenticacion.AuthSession", on_delete=models.CASCADE)
+    assignment = models.ForeignKey("boldApp_core.PositionAssignment", on_delete=models.CASCADE)
+    request_id = models.UUIDField(default=uuid.uuid4, unique=True)
+    expires_at = models.DateTimeField(db_index=True)
+    approved_by = models.ForeignKey("boldApp_core.PositionAssignment", null=True, related_name="+", on_delete=models.CASCADE)
+
+
 class MeetRecord(models.Model):
     conference = models.CharField(max_length=240, unique=True)
     organizer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)

@@ -61,7 +61,8 @@ const mockIdentity = { directory: team_members, assignments: team_members, activ
 function ApplicationWorkspace() {
     const core = useCore();
     const canChat = core.activeAssignment?.chat_enabled === true;
-    const canVault = core.activeAssignment?.vault_enabled === true;
+    const canReadVault = core.activeAssignment?.vault_enabled === true;
+    const canVault = !core.securityUncertain && (canReadVault || core.activeAssignment?.vault_approval_only === true);
     const permissionContext = `${core.account?.id || "demo"}:${core.activeAssignment?.id || "demo"}`;
     const [sheetsPermission, setSheetsPermission] = useState(null);
     const canSheets = sheetsPermission?.context === permissionContext && sheetsPermission.allowed;
@@ -93,7 +94,7 @@ function ApplicationWorkspace() {
         docs: <WorkspaceModule key="docs" mode="docs" />,
         drive: <WorkspaceModule key="drive" mode="drive" />,
         suggestions: <SuggestionsModule />,
-        ...(canVault ? {vault: <Suspense fallback={<p role="status">Abriendo credenciales…</p>}><VaultModule key={permissionContext} mfa={core.mfa?.enabled}/></Suspense>} : {}),
+        ...(canVault ? {vault: <Suspense fallback={<p role="status">Abriendo credenciales…</p>}><VaultModule key={permissionContext} reader={canReadVault}/></Suspense>} : {}),
         ...(canSheets ? {sheets: <Suspense fallback={<p>Abriendo editor de Sheets…</p>}><SheetsModule/></Suspense>} : {}),
         ...(canManagePermissions ? { permissions: <PermissionsModule /> } : {}),
         ...(canAdminister ? { administration: <AdministrationModule /> } : {}),
