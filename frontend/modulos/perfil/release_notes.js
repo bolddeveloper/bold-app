@@ -619,13 +619,20 @@ export const messagingReleaseNotes = [
 
 export function getReleaseNotes(assignment) {
     return [
-        ...(assignment?.vault_enabled || assignment?.vault_approval_only ? [vaultAccessNote] : []),
+        ...(assignment?.vault_enabled || assignment?.vault_approval_only ? [vaultCompaniesNote, vaultAccessNote] : []),
         ...(assignment?.vault_enabled === true ? [vaultNote] : []),
         ...(assignment?.assistant_enabled===true?assistantReleaseNotes:[]),
         ...(assignment?.reports_enabled===true?[reportsReleaseNotes[0]]:[]),
         ...releaseNotes,
     ].sort((a,b)=>b.date.localeCompare(a.date));
 }
+
+const vaultCompaniesNote = {
+    id:"2026-12-09-credenciales-empresas", date:"2026-12-09", category:"Seguridad", icon:"update",
+    title:"Elige qué empresas autorizar en Credenciales", summary:"Soporte y la jefatura de IT pueden seleccionar varias empresas en cada solicitud.",
+    sections:[{title:"Al revisar una solicitud",items:["Busca las empresas y marca las que necesita el solicitante antes de confirmar con tu autenticador. Puedes incluir una empresa nueva al aprobar."]},
+        {title:"Dentro del gestor",items:["El catálogo, los filtros y las operaciones con fichas se limitan a las empresas autorizadas durante los diez minutos de acceso."]}],
+};
 
 const vaultAccessNote = {
     id:"2026-12-09-credenciales-aprobacion", date:"2026-12-09", category:"Seguridad", icon:"update",

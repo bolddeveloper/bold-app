@@ -4,7 +4,11 @@ import {http} from "../core/http_client.js";
 
 const access = "/api/v2/vault/access/";
 
-function Approval({row, busy, submit}) {
+function Approval({row, companies, busy, submit}) {
+    const [selected, setSelected] = useState([]), [search, setSearch] = useState("");
+    const [adding, setAdding] = useState(false), [newName, setNewName] = useState("");
+    const visible = companies.filter(company => company.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+    const count = selected.length + (adding && newName.trim() ? 1 : 0);
     const [expanded, setExpanded] = useState(false);
     return <li className="vault-request"><div><strong>{row.name}</strong><small>{row.unit}</small></div>
         {expanded ? <form onSubmit={event => {
@@ -12,11 +16,24 @@ function Approval({row, busy, submit}) {
             const input = event.currentTarget.elements.code;
             const code = input.value;
             input.value = "";
-            submit("POST", row.id + "/approve/", {code});
-        }}><label>Código de tu autenticador<input autoFocus required type="password" name="code" inputMode="numeric"
+            if (count) submit("POST", row.id + "/approve/", {code, companies:selected, new_company:adding ? newName.trim() : ""});
+        }}><fieldset className="vault-company-picker" disabled={busy}>
+            <legend>Empresas autorizadas</legend>
+            {companies.length > 0 && <label>Buscar empresa<input autoFocus type="search" placeholder="Nombre de la empresa" value={search} onChange={e => setSearch(e.target.value)}/></label>}
+            <div className="vault-company-options">{visible.map(company => <label key={company.id}>
+                <input type="checkbox" checked={selected.includes(company.id)} onChange={e => {
+                    const checked = e.target.checked;
+                    setSelected(ids => checked ? [...ids, company.id] : ids.filter(id => id !== company.id));
+                }}/>{company.name}</label>)}</div>
+            {!visible.length && <small>{companies.length ? "Sin coincidencias." : "Añade la primera empresa para autorizarla."}</small>}
+            <small aria-live="polite">{count === 1 ? "1 empresa seleccionada" : count + " empresas seleccionadas"}</small>
+            {adding ? <><label>Nombre de la nueva empresa<input required maxLength={140} value={newName} onChange={e => setNewName(e.target.value)}/></label>
+                <button type="button" onClick={() => {setAdding(false); setNewName("");}}>Quitar nueva empresa</button></> :
+                <button type="button" onClick={() => setAdding(true)}>Incluir una empresa nueva</button>}
+            </fieldset><label>Código de tu autenticador<input required type="password" name="code" inputMode="numeric"
                  autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6}/></label>
-            <button className="vault-primary" disabled={busy}>Autorizar 10 min</button>
-            <button type="button" disabled={busy} onClick={() => setExpanded(false)}>Cancelar</button>
+            <button className="vault-primary" disabled={busy || !count}>Autorizar 10 min</button>
+            <button type="button" disabled={busy} onClick={() => {setExpanded(false); setSelected([]); setSearch(""); setAdding(false); setNewName("");}}>Cancelar</button>
         </form> : <button disabled={busy} onClick={() => setExpanded(true)}><ShieldCheck/>Revisar solicitud</button>}</li>;
 }
 
@@ -69,7 +86,7 @@ export default function VaultGate({reader, open, opening}) {
             {(approved || pending) && <button disabled={busy || opening} onClick={() => load("DELETE")}>Cancelar solicitud</button>}</div></div></section>}
         {status?.can_approve && <section className="vault-panel"><div className="vault-actions"><h2>Solicitudes de credenciales</h2>
             <button aria-label="Actualizar solicitudes" disabled={busy} onClick={() => load()}><RefreshCw/></button></div>
-            {status.pending.length ? <ul>{status.pending.map(row => <Approval key={row.id} row={row} busy={busy} submit={load}/>)}</ul> : <p>No hay solicitudes pendientes.</p>}</section>}
+            {status.pending.length ? <ul>{status.pending.map(row => <Approval key={row.id} row={row} companies={status.company_options || []} busy={busy} submit={load}/>)}</ul> : <p>No hay solicitudes pendientes.</p>}</section>}
         {!status && !error && <p role="status">Comprobando acceso…</p>}
         {error && <p role="alert">{error} <button disabled={busy} onClick={() => load()}>Actualizar estado</button></p>}</>;
 }

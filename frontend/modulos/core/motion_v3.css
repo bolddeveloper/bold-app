@@ -93,7 +93,7 @@
 
 /* Anchored controls and sliding drawers retain their positioning and close lifecycle. */
 :root :is([role="dialog"][aria-modal="true"],dialog[open],.form_modal,.home_picker):not(:is(
-    [popover],.sidebar_shell,.task_drawer_panel,.permissions_drawer,.admin_organization_drawer,
+    [popover],.swal2-popup,.sidebar_shell,.task_drawer_panel,.permissions_drawer,.admin_organization_drawer,
     .team_members_panel,.bold_profile_popover,.bold_color_panel,.project_preview,.project_members_popup
 )) {animation:bold_modal_enter 300ms var(--bold-motion-ease) backwards;}
 :root .swal2-popup.bold_dialog.swal2-show {animation:bold_modal_enter 300ms var(--bold-motion-ease) backwards;}

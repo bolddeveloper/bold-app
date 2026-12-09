@@ -67,6 +67,8 @@ class VaultView(APIView):
                                    digest=digest(token)).first() if isinstance(token, str) and len(token) == 43 else None
             if not row or not authority(row.approved_by):
                 raise PermissionDenied("Desbloquea el gestor para continuar.")
+            self.companies = row.companies.all()
+            self.entries = Credential.objects.filter(company__in=self.companies)
 
     def finalize_response(self, request, response, *args, **kwargs):
         response = super().finalize_response(request, response, *args, **kwargs)
@@ -101,9 +103,9 @@ class Lock(VaultView):
 
 class Catalog(VaultView):
     def post(self, request):
-        return Response({"companies": list(Company.objects.values("id", "name")),
+        return Response({"companies": list(self.companies.values("id", "name")),
                          "kinds": dict(Credential.Kind.choices),
-                         "entries": [metadata(row) for row in Credential.objects.defer("encrypted_fields")]})
+                         "entries": [metadata(row) for row in self.entries.defer("encrypted_fields")]})
 
 
 class Companies(VaultView):
@@ -114,14 +116,14 @@ class Companies(VaultView):
         row, created = Company.objects.get_or_create(normalized_name=name.casefold(), defaults={"name": name})
         if created:
             audit(request, "company_created")
-        return Response({"id": row.pk, "name": row.name}, status=201 if created else 200)
+        return Response(status=204)
 
 
-def apply_fields(request, row):
+def apply_fields(request, row, companies):
     form = EntryInput(data=request.data)
     form.is_valid(raise_exception=True)
     values = form.validated_data
-    row.company = get_object_or_404(Company, pk=values["company"])
+    row.company = get_object_or_404(companies, pk=values["company"])
     row.kind = values["kind"]
     row.label = values["label"]
     row.encrypted_fields = encrypt(row, values["fields"])
@@ -132,14 +134,14 @@ class Create(VaultView):
     @transaction.atomic
     def post(self, request):
         row = Credential()
-        apply_fields(request, row)
+        apply_fields(request, row, self.companies)
         audit(request, "created", row)
         return Response(metadata(row), status=201)
 
 
 class Open(VaultView):
     def post(self, request, pk):
-        row = get_object_or_404(Credential, pk=pk)
+        row = get_object_or_404(self.entries, pk=pk)
         fields = decrypt(row)
         audit(request, "opened", row)
         return Response({**metadata(row), "fields": fields})
@@ -153,11 +155,11 @@ def current_revision(request, row):
 class Update(VaultView):
     @transaction.atomic
     def post(self, request, pk):
-        row = get_object_or_404(Credential.objects.select_for_update(), pk=pk)
+        row = get_object_or_404(self.entries.select_for_update(), pk=pk)
         if not current_revision(request, row):
             return Response({"detail": "Otro empleado modificó la ficha. Vuelve a abrirla."}, status=409)
         row.revision += 1
-        apply_fields(request, row)
+        apply_fields(request, row, self.companies)
         audit(request, "updated", row)
         return Response(metadata(row))
 
@@ -165,7 +167,7 @@ class Update(VaultView):
 class Remove(VaultView):
     @transaction.atomic
     def post(self, request, pk):
-        row = get_object_or_404(Credential.objects.select_for_update(), pk=pk)
+        row = get_object_or_404(self.entries.select_for_update(), pk=pk)
         if not current_revision(request, row):
             return Response({"detail": "La ficha cambió. Revisa la versión actual."}, status=409)
         audit(request, "removed", row)

@@ -16,7 +16,7 @@ from boldApp.core.models import Employee, JobRole, OrganizationalUnit, Position,
 from boldApp.core.serializers import AssignmentDirectorySerializer
 from boldApp.mcp.catalog import operations
 from boldApp.workspace.models import MeetAccess, MeetAuthorities
-from .models import Credential, VaultGrant
+from .models import Company, Credential, VaultGrant
 
 
 class VaultTests(TestCase):
@@ -54,6 +54,7 @@ class VaultTests(TestCase):
         unit.save(update_fields=["is_control_plane"])
         self.signer, _ = self.browser(self.boss, self.outside)
         MeetAuthorities.objects.update_or_create(pk=1, defaults={"support": self.boss, "it_head": self.it.position})
+        self.company = Company.objects.create(name="Empresa de prueba", normalized_name="empresa de prueba")
         self.key = Fernet.generate_key()
         config = override_settings(VAULT_IT_UNIT_ID=str(self.it.position.unit_id), MEET_HISTORY_IT_UNIT_ID=str(self.it.position.unit_id), VAULT_KEYS=[self.key],
                                    AUTH_ENCRYPTION_KEY=uuid4().hex)
@@ -72,15 +73,15 @@ class VaultTests(TestCase):
         self.assertEqual(response.status_code, 200)
         return response.json()["grant"]
 
-    def approve(self, ticket, code=None, client=None):
+    def approve(self, ticket, code=None, client=None, companies=None, new_company=""):
         if code is None:
             secret = generate_totp_secret()
             AuthMFAMethod.objects.create(user_account=self.boss, method_type="totp", is_active=True, secret_encrypted=encrypt_secret(secret))
             code = totp_code(secret)
-        return self.call(f"access/{ticket}/approve/", {"code":code}, client or self.signer)
+        return self.call(f"access/{ticket}/approve/", {"code":code, "companies":[str(self.company.pk)] if companies is None else companies, "new_company":new_company}, client or self.signer)
 
     def entry(self, grant):
-        company = self.call("companies/", {"grant":grant, "name":"Empresa de prueba"}).json()["id"]
+        company = str(self.company.pk)
         fields = [{"label":"Usuario", "value":"  usuario de prueba  "},
                   {"label":"Código del proveedor", "value":"Línea 1\nLínea 2"}]
         data = {"grant":grant, "company":company, "kind":"shopify", "label":"Tienda", "fields":fields}
@@ -108,8 +109,57 @@ class VaultTests(TestCase):
         audit = SystemAuditEvent.objects.filter(module_code="vault")
         self.assertTrue(audit.filter(event_type="vault.opened", actor_account=self.user, target_id=pk).exists())
         for record in audit:
-            self.assertLessEqual(set(record.metadata), {"requester_assignment"})
+            self.assertLessEqual(set(record.metadata), {"requester_assignment", "company_ids"})
             self.assertEqual(record.changes, {})
+
+    def test_explicit_scope_restricts_directory_and_every_credential_operation(self):
+        other = Company.objects.create(name="Reservada", normalized_name="reservada")
+        second = Company.objects.create(name="Segunda", normalized_name="segunda")
+        # A credential that exists outside the next grant, created through its normal API.
+        ticket = self.call("access/").json()["request_id"]
+        self.assertEqual(self.approve(ticket, companies=[str(other.pk)]).status_code, 200)
+        previous = self.call("unlock/", {"request_id":ticket}).json()["grant"]
+        data = {"grant":previous, "company":str(other.pk), "kind":"domain", "label":"Sitio reservado",
+                "fields":[{"label":"Clave", "value":"ficticia"}]}
+        hidden = self.call("entries/", data).json()["id"]
+        ticket = self.call("access/").json()["request_id"]
+        # The applicant cannot add companies to their own request.
+        MeetAuthorities.objects.update(it_head=None)
+        self.assertEqual(self.client.get(self.base+"access/").json()["company_options"], [])
+        options = self.signer.get(self.base+"access/").json()["company_options"]
+        self.assertEqual({row["name"] for row in options}, {"Reservada","Segunda","Empresa de prueba"})
+        self.assertTrue(all(set(row) == {"id","name"} for row in options))
+        self.assertEqual(self.approve(ticket, companies=[]).status_code, 400)
+        self.assertEqual(self.approve(ticket, companies=[str(uuid4())]).status_code, 400)
+        allowed = [str(self.company.pk), str(second.pk)]
+        self.assertEqual(self.approve(ticket, companies=allowed).status_code, 200)
+        token = self.call("unlock/", {"request_id":ticket}).json()["grant"]
+        listing = self.call("catalog/", {"grant":token}).json()
+        self.assertEqual({row["id"] for row in listing["companies"]}, set(allowed))
+        self.assertEqual(listing["entries"], [])
+        self.assertEqual(self.call("catalog/", {"grant":previous}).status_code, 403)
+        data.update(grant=token, revision=1)
+        self.assertEqual(self.call("entries/", data).status_code, 404)
+        for op in ("open","save","remove"):
+            self.assertEqual(self.call(f"entries/{hidden}/{op}/", data).status_code, 404)
+        visible, _ = self.entry(token)
+        self.assertEqual(self.call(f"entries/{visible}/save/", data).status_code, 404)
+        self.assertEqual(self.call(f"entries/{visible}/open/", {"grant":token}).json()["revision"], 1)
+        data["company"] = str(second.pk)
+        self.assertEqual(self.call(f"entries/{visible}/save/", data).status_code, 200)
+        for name in (other.name, "Empresa nueva"):
+            self.assertEqual(self.call("companies/", {"grant":token,"name":name}).status_code, 204)
+        self.assertEqual({row["id"] for row in self.call("catalog/", {"grant":token}).json()["companies"]}, set(allowed))
+
+    def test_first_company_and_grants_created_before_migration(self):
+        self.company.delete()
+        ticket = self.call("access/").json()["request_id"]
+        self.assertEqual(self.approve(ticket, companies=[], new_company="Primera").status_code, 200)
+        grant = self.call("unlock/", {"request_id":ticket}).json()["grant"]
+        self.assertEqual(self.call("catalog/", {"grant":grant}).json()["companies"][0]["name"], "Primera")
+        VaultGrant.objects.get().companies.clear()
+        self.assertEqual(self.call("catalog/", {"grant":grant}).status_code, 403)
+        self.assertNotEqual(self.call("access/").json()["request_id"], ticket)
 
     def test_department_revocation_csrf_session_binding_and_catalog_exclusion(self):
         self.assertTrue(AssignmentDirectorySerializer(self.it).data["vault_enabled"])

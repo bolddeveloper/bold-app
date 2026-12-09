@@ -58,7 +58,7 @@ export default function VaultModule({reader = true}) {
     const [entry, setEntry] = useState(null);
     const [company, setCompany] = useState("");
     const [kind, setKind] = useState("");
-    const [adding, setAdding] = useState(false);
+    const [adding, setAdding] = useState(false), [notice, setNotice] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const grant = useRef(null), pending = useRef(null), timer = useRef(null);
@@ -68,7 +68,7 @@ export default function VaultModule({reader = true}) {
         pending.current?.abort();
         pending.current = null;
         clearTimeout(timer.current);
-        setExpires(null); setGateVersion(v => v + 1); setCatalog(null); setEntry(null); setCompany(""); setKind(""); setAdding(false); setBusy(false); setError("");
+        setExpires(null); setGateVersion(v => v + 1); setCatalog(null); setEntry(null); setCompany(""); setKind(""); setAdding(false); setNotice(""); setBusy(false); setError("");
         if (previous) post("lock/", {grant: previous}).catch(() => {});
     }, []);
     useEffect(() => {
@@ -139,10 +139,11 @@ export default function VaultModule({reader = true}) {
                 })}><Plus/>Nueva credencial</button><button disabled={busy} onClick={() => setAdding(!adding)}><Building2/>Añadir empresa</button></div>
                 {adding && <form onSubmit={event => {
                     event.preventDefault(); const name = event.currentTarget.elements.name.value;
-                    run(async call => {const row = await call("companies/", {name}); setCatalog(await call("catalog/")); setCompany(row.id); setAdding(false);});
+                    run(async call => {await call("companies/", {name}); setAdding(false); setNotice("Empresa registrada. Para acceder a ella, solicita una nueva autorización.");});
                 }}><label>Nombre de la empresa<input name="name" required maxLength={140}/></label><button disabled={busy}>Guardar empresa</button></form>}
+                {notice && <p role="status">{notice}</p>}
                 <div className="vault-filters"><label>Empresa<select value={company} onChange={e => setCompany(e.target.value)}>
-                    <option value="">Todas las empresas</option>{catalog.companies.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+                    <option value="">Empresas autorizadas</option>{catalog.companies.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
                 </select></label><label>Tipo<select value={kind} onChange={e => setKind(e.target.value)}>
                     <option value="">Todos los tipos</option>{Object.entries(catalog.kinds).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
                 </select></label></div>

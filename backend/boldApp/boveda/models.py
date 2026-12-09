@@ -38,3 +38,4 @@ class VaultGrant(models.Model):
     approved_by = models.ForeignKey("boldApp_core.PositionAssignment", null=True, related_name="+", on_delete=models.CASCADE)
     digest = models.CharField(max_length=64, blank=True)
     expires_at = models.DateTimeField()
+    companies = models.ManyToManyField(Company, related_name="vault_grants")

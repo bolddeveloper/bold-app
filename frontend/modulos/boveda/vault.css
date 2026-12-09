@@ -33,8 +33,44 @@
     transition:background-color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .1s ease;
 }
 .bold-vault :is(input,select,textarea) {width:100%;min-width:0}
-.bold-vault select {cursor:pointer}
+.bold-vault :is(.vault-editor,.vault-filters) select {
+    appearance:none;cursor:pointer;border-radius:12px;
+    padding-inline:14px 40px;font-weight:600;
+    background-color:var(--bold_surface,#fff);
+    background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
+    background-size:5px 5px;background-position:calc(100% - 19px) center,calc(100% - 14px) center;background-repeat:no-repeat;
+    box-shadow:0 1px 3px #00000010;
+}
+.bold-vault .vault-company-picker {flex:1 0 100%;padding:14px;border:1px solid var(--vault-line);border-radius:14px;background:var(--bold_surface,#fff);gap:10px}
+.vault-company-picker legend {padding-inline:5px;font-weight:650}
+.vault-company-options {display:grid;gap:4px;max-height:15rem;overflow-y:auto;overscroll-behavior:contain}
+.bold-vault .vault-company-options label {
+    display:flex;gap:10px;align-items:center;min-height:44px;padding:7px 10px;
+    cursor:pointer;border:1px solid transparent;border-radius:10px;overflow-wrap:anywhere;
+}
+.bold-vault .vault-company-options input {width:18px;height:18px;min-height:0;flex:none;margin:0;padding:0;accent-color:var(--vault-accent)}
+.vault-company-options label:has(:checked) {background:color-mix(in srgb,var(--vault-accent) 9%,var(--bold_surface,#fff));border-color:var(--vault-line)}
+.vault-company-options label:focus-within {outline:2px solid var(--vault-accent);outline-offset:-2px}
+.bold-vault .vault-request form {flex-basis:100%;min-width:0}
+@media(hover:hover) {.vault-company-options label:hover {background-color:var(--bold_hover,#eceef1)}}
+@media(forced-colors:active) {.bold-vault :is(.vault-editor,.vault-filters) select {appearance:auto}}
 .bold-vault select option {color:CanvasText;background:Canvas}
+@supports (appearance:base-select) {
+    .bold-vault :is(.vault-editor,.vault-filters) select,
+    .bold-vault select::picker(select) {appearance:base-select}
+    .bold-vault :is(.vault-editor,.vault-filters) select {background-image:none;padding-inline-end:14px}
+    .bold-vault select::picker(select) {
+        color:var(--bold_text,#21232a);background:var(--bold_surface,#fff);border:1px solid var(--vault-line);
+        border-radius:14px;padding:5px;box-shadow:0 8px 24px #0002;max-height:min(19rem,48dvh);overflow:auto;
+    }
+    .bold-vault select::picker-icon {color:var(--bold_muted,#555e69)}
+    .bold-vault select option {
+        min-height:44px;padding:8px 12px;border-radius:9px;white-space:normal;overflow-wrap:anywhere;
+        color:inherit;background:transparent;
+    }
+    .bold-vault select option:checked {background:var(--bold_surface_soft,#f4f5f7);font-weight:600}
+    .bold-vault select option:is(:hover,:focus-visible) {background:var(--bold_hover,#eceef1)}
+}
 .bold-vault button {cursor:pointer;justify-content:center;width:fit-content;font-weight:600}
 .bold-vault button svg {width:17px;height:17px;flex:none}
 .bold-vault button:disabled {cursor:default;opacity:.55}
@@ -52,7 +88,7 @@
 .bold-vault [role=alert] {padding:12px;border-radius:12px;border-inline-start:3px solid var(--bold_red,#cf2e30);background:var(--bold_surface_soft,#f4f5f7);margin-bottom:12px}
 .bold-vault button:active:not(:disabled) {transform:translateY(1px)}
 @media(hover:hover) {
-    .bold-vault :is(button,select):hover:not(:disabled) {background:var(--bold_hover,#eceef1);border-color:var(--bold_muted,#626873)}
+    .bold-vault :is(button,select):hover:not(:disabled) {background-color:var(--bold_hover,#eceef1);border-color:var(--bold_muted,#626873)}
     .bold-vault .vault-primary:hover:not(:disabled) {background:color-mix(in srgb,var(--vault-accent) 88%,black)}
     .bold-vault li:focus-within,.bold-vault li:hover {border-color:var(--bold_muted,#626873)}
 }

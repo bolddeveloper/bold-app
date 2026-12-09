@@ -18,6 +18,7 @@ try {
     const page = await browser.newPage({viewport:{width:390,height:844}});
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
+    const companies = [{id:"alpha",name:"Empresa Alfa"},{id:"beta",name:"Empresa Beta"},{id:"gamma",name:"Empresa Gamma"}];
     const catalog = {companies:[],kinds:{hosting:"Hosting",shopify:"Shopify"},entries:[]};
     let fields, ticketState = "locked", approvals = 0, catalogReads = 0;
     const value = " credencial ficticia /api/v2/media/images/00000000-0000-4000-8000-000000000000/ ";
@@ -30,9 +31,11 @@ try {
         switch (pathname.slice("/api/v2/vault/".length)) {
             case "access/":
                 if (route.request().method() === "POST") ticketState="pending";
-                result={state:ticketState, request_id:"fixture-ticket", reader:true, can_approve:true,
+                result={state:ticketState, request_id:"fixture-ticket", reader:true, can_approve:true, company_options:companies,
                     pending:ticketState === "pending" ? [{id:"fixture-ticket",name:"Empleado ficticio",unit:"IT"}] : []}; break;
             case "access/fixture-ticket/approve/":
+                assert.deepEqual(body.companies,["alpha","gamma"]);
+                catalog.companies=companies.filter(company => body.companies.includes(company.id));
                 assert.equal(body.code,"123456"); ticketState="approved"; approvals++;
                 result={state:"approved",request_id:"fixture-ticket",reader:true,can_approve:true,pending:[]}; break;
             case "unlock/":
@@ -40,7 +43,7 @@ try {
                 result = {grant:"fixture",server_time:new Date().toISOString(),expires_at:new Date(Date.now()+600000).toISOString()}; break;
             case "catalog/": assert.equal(approvals,1); catalogReads++; result=catalog; break;
             case "companies/":
-                result = {id:"company",name:body.name}; catalog.companies.push(result); break;
+                return route.fulfill({status:204});
             case "entries/":
                 fields=body.fields;
                 result={id:"entry",label:body.label,company:body.company,kind:body.kind,revision:1};
@@ -55,10 +58,19 @@ try {
     assert.equal(await page.getByLabel("Contraseña de BOLD", {exact:true}).count(),0);
     await page.getByRole("button", {name:"Solicitar acceso"}).click();
     await page.getByRole("button", {name:"Revisar solicitud"}).click();
+    assert.equal(await page.getByRole("button",{name:"Autorizar 10 min"}).isDisabled(), true);
+    await page.getByRole("checkbox",{name:"Empresa Alfa"}).check();
+    await page.getByLabel("Buscar empresa").fill("Gamma");
+    await page.getByRole("checkbox",{name:"Empresa Gamma"}).focus();
+    await page.keyboard.press("Space");
+    await page.getByText("2 empresas seleccionadas").waitFor();
     await page.getByLabel("Código de tu autenticador").fill("123456");
     await page.getByRole("button", {name:"Autorizar 10 min"}).click();
     assert.equal(catalogReads,0);
     await page.getByRole("button", {name:"Abrir gestor"}).click();
+    const scopeFilter = page.getByRole("combobox",{name:"Empresa",exact:true});
+    assert.deepEqual(await scopeFilter.locator("option").allTextContents(),["Empresas autorizadas","Empresa Alfa","Empresa Gamma"]);
+    assert.equal(await scopeFilter.evaluate(el=>parseFloat(getComputedStyle(el).borderRadius) >= 10),true);
     await page.getByRole("button", {name:"Añadir empresa"}).click();
     await page.getByLabel("Nombre de la empresa").fill("Empresa ficticia");
     await page.getByRole("button",{name:"Guardar empresa"}).click();
