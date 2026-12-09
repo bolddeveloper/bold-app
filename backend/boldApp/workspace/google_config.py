@@ -12,9 +12,10 @@ from rest_framework.views import APIView
 from boldApp.administrativo.permissions import IsAdministrationOperator, HasRecentOperatorMFA
 from boldApp.administrativo.services import record_system_event
 from boldApp.autenticacion.services import decrypt_secret, encrypt_secret
-from .models import GoogleOAuthConfiguration, GoogleConnection
+from .models import GoogleOAuthConfiguration, GoogleConnection, MeetSync
 
 SCOPES = {
+    "meet_history": {"https://www.googleapis.com/auth/meetings.space.readonly"},
     "meet": {"https://www.googleapis.com/auth/meetings.space.created"},
     "gmail": {"https://www.googleapis.com/auth/gmail.readonly"},
     "drive": {"https://www.googleapis.com/auth/drive"},
@@ -77,9 +78,14 @@ def public_connection(user):
     connection = GoogleConnection.objects.filter(user=user).first() if config["configured"] else None
     if connection and (not company_account(connection.email) or connection.client_id and connection.client_id != config["client_id"]):
         connection = None
+    history_enabled = bool(
+        connection and connection.email.casefold() == user.email.casefold()
+        and SCOPES["meet_history"] <= set(connection.scopes.split())
+        and MeetSync.objects.filter(connection=connection).exists()
+    )
     from urllib.parse import urlparse
     callback = urlparse(settings.GOOGLE_WORKSPACE_REDIRECT_URI)
-    return {"configured": config["configured"], "connected": bool(connection), "email": connection.email if connection else "", "connection_key": hashlib.sha256(f"{user.pk}:{connection.subject}:{config['version']}:{sorted(connection.scopes.split())}".encode()).hexdigest() if connection else "", "configuration_version": config["version"], "preference_key": str(user.pk), "services": services(connection, config), "time_zone": connection.time_zone if connection else "UTC", "callback_origin": f"{callback.scheme}://{callback.netloc}", "owner": user.is_superuser}
+    return {"meet_history_enabled": history_enabled, "configured": config["configured"], "connected": bool(connection), "email": connection.email if connection else "", "connection_key": hashlib.sha256(f"{user.pk}:{connection.subject}:{config['version']}:{sorted(connection.scopes.split())}".encode()).hexdigest() if connection else "", "configuration_version": config["version"], "preference_key": str(user.pk), "services": services(connection, config), "time_zone": connection.time_zone if connection else "UTC", "callback_origin": f"{callback.scheme}://{callback.netloc}", "owner": user.is_superuser}
 
 
 class ConfigurationView(APIView):

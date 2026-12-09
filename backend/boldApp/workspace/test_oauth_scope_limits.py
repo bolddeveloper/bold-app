@@ -35,6 +35,7 @@ class OAuthScopeLimitTests(TestCase):
         self.assertIn("https://www.googleapis.com/auth/gmail.readonly",scopes)
         self.assertIn("https://www.googleapis.com/auth/calendar.events",scopes)
         self.assertNotIn("https://www.googleapis.com/auth/meetings.space.created",scopes)
+        self.assertNotIn("https://www.googleapis.com/auth/meetings.space.readonly",scopes)
         self.assertEqual(query["include_granted_scopes"],["true"])
 
     @override_settings(GOOGLE_WORKSPACE_OAUTH_ALLOWED_SERVICES=("drive",))
@@ -46,7 +47,7 @@ class OAuthScopeLimitTests(TestCase):
 
     @override_settings(GOOGLE_WORKSPACE_OAUTH_ALLOWED_SERVICES=("drive",))
     def test_unrelated_services_are_rejected_before_an_authorization_url(self):
-        for service in ("gmail","calendar","contacts","meet","docs","tasks"):
+        for service in ("gmail","calendar","contacts","meet","meet_history","docs","tasks"):
             with self.subTest(service=service):
                 response=self.start(service)
                 self.assertEqual(response.status_code,400,response.data)

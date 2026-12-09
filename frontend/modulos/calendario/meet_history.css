@@ -1,0 +1,7 @@
+.meet_history {padding:clamp(12px,3vw,26px);max-height:100%;overflow:auto;color:var(--bold_text,inherit)}
+.meet_history header,.meet_history form,.meet_history nav {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.meet_history label {display:grid;gap:4px}
+.meet_history input,.meet_history button {font:inherit;color:inherit;background:var(--bold_surface,transparent);border:1px solid var(--bold_line,#8888);padding:8px 12px;min-height:44px;max-width:100%}
+.meet_history ul {padding:0;list-style:none}
+.meet_history li {display:grid;gap:5px;padding:12px 0;border-top:1px solid var(--bold_line,#8888);overflow-wrap:anywhere}
+.meet_history li button {justify-self:start}

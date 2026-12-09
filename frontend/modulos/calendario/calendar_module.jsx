@@ -13,6 +13,7 @@ import { AlignLeft, Bell, CalendarDays, Check, ChevronDown, ChevronLeft, Chevron
 import { useCore } from "../core/core_provider.jsx";
 import { CalendarDateField } from "../tareas/src/task_app.jsx";
 import { calendarApi, localCalendarApi, localCalendarsApi } from "./calendar_api.js";
+import MeetHistory from "./meet_history.jsx";
 import {CalendarSources, LocalEventEditor} from "./local_calendar.jsx";
 import { createDraftSync } from "./draft_sync.js";
 import { addDays, dayKey, eventDay, fromDay, guestSuggestions, matchesDay, mergeEventScopeDraft, selectedTimeRange, timedEventLayout, weekStart } from "./calendar_data.js";
@@ -501,6 +502,8 @@ export function CalendarView({localCalendar = null}) {
 export default function CalendarModule() {
     const core = useCore(), preference = `bold:calendar-source:${core.account?.id}`;
     const [calendars, setCalendars] = useState([]), [loaded, setLoaded] = useState(false), [error, setError] = useState("");
+    const showMeetHistory = core.activeAssignment?.meet_history_reader === true && !core.securityUncertain;
+    const [historyOpen, setHistoryOpen] = useState(false);
     const [selected, setSelected] = useState(() => {try {return localStorage.getItem(preference) || "google";} catch {return "google";}});
     const ticket = useRef(0);
     async function load() {
@@ -513,7 +516,7 @@ export default function CalendarModule() {
         } catch (problem) {if (ticket.current === revision) {setError(problem.message); setLoaded(true);}}
     }
     useEffect(() => {load(); const stop = backgroundRefresh(load); return () => {++ticket.current; stop();};}, [core.account?.id]);
-    function select(value) {setSelected(value); try {localStorage.setItem(preference, value);} catch {}}
+    function select(value) {setHistoryOpen(value === "meet-history"); if (value === "meet-history") return; setSelected(value); try {localStorage.setItem(preference, value);} catch {}}
     const calendar = calendars.find(row => row.id === selected);
-    return <div className="bold_calendar_container"><CalendarSources selected={calendar ? selected : "google"} calendars={calendars} onSelect={select} onChanged={load}/>{error && <div className="bold_calendar_error" role="alert">{error}<button onClick={load}>Reintentar calendarios</button></div>}{loaded && (selected === "google" || calendar) && <div role="tabpanel" id="bold-calendar-panel" aria-labelledby={`calendar-tab-${selected}`}><CalendarView key={`${core.account?.id}:${selected}`} localCalendar={calendar}/></div>}{!loaded && <p role="status">Cargando calendarios…</p>}</div>;
+    return <div className="bold_calendar_container"><CalendarSources showMeetHistory={showMeetHistory} selected={showMeetHistory && historyOpen ? "meet-history" : calendar ? selected : "google"} calendars={calendars} onSelect={select} onChanged={load}/>{error && <div className="bold_calendar_error" role="alert">{error}<button onClick={load}>Reintentar calendarios</button></div>}{showMeetHistory && historyOpen ? <div role="tabpanel" id="bold-calendar-panel" aria-labelledby="calendar-tab-meet-history"><MeetHistory key={core.activeAssignment.id}/></div> : loaded && (selected === "google" || calendar) && <div role="tabpanel" id="bold-calendar-panel" aria-labelledby={`calendar-tab-${selected}`}><CalendarView key={`${core.account?.id}:${selected}`} localCalendar={calendar}/></div>}{!loaded && <p role="status">Cargando calendarios…</p>}</div>;
 }

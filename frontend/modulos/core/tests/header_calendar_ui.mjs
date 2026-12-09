@@ -17,6 +17,13 @@ const vite = await createServer({configFile: false, plugins: [{name: "isolated-c
     cacheDir: path.join(os.tmpdir(), "bold-header-calendar-ui"), optimizeDeps: {noDiscovery: true, include: [], entries: []}, server: {middlewareMode: true, hmr: false}, appType: "custom"});
 try {
     const {TimeGrid} = await vite.ssrLoadModule(`/@fs/${path.resolve("../calendario/calendar_module.jsx").replaceAll("\\", "/")}`);
+    const {CalendarSources} = await vite.ssrLoadModule(`/@fs/${path.resolve("../calendario/local_calendar.jsx").replaceAll("\\", "/")}`);
+    const tabs = showMeetHistory => renderToStaticMarkup(React.createElement(CalendarSources, {
+        selected: "meet-history", calendars: [], showMeetHistory,
+    }));
+    assert.match(tabs(true), /id="calendar-tab-meet-history"[^>]*aria-selected="true"/);
+    assert.doesNotMatch(tabs(true), /Administrar acceso al calendario/);
+    assert.doesNotMatch(tabs(false), /id="calendar-tab-meet-history"/);
     const {fromDay, weekDays} = await import("../../calendario/calendar_data.js");
     const now = new Date("2026-10-13T18:30:00Z");
     const grid = (count, date = "2026-10-13") => renderToStaticMarkup(React.createElement(TimeGrid, {

@@ -16,6 +16,29 @@ class GoogleConnection(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 
+class MeetSync(models.Model):
+    connection = models.OneToOneField(GoogleConnection, on_delete=models.CASCADE, primary_key=True)
+    consent_at = models.DateTimeField()
+    synced_until = models.DateTimeField(null=True)
+    window_end = models.DateTimeField(null=True)
+    page_token = models.TextField(blank=True)
+    next_run = models.DateTimeField(db_index=True)
+    lease = models.UUIDField(null=True)
+
+
+class MeetRecord(models.Model):
+    conference = models.CharField(max_length=240, unique=True)
+    organizer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    started = models.DateTimeField(db_index=True)
+    ended = models.DateTimeField()
+    multiple_participants = models.BooleanField(null=True)
+    reference = models.CharField(max_length=160, blank=True)
+    revision = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ["-started", "-pk"]
+
+
 class GoogleOAuthConfiguration(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     enabled = models.BooleanField(default=True)

@@ -638,6 +638,12 @@ const vaultNote = {
 
 export const releaseNotes = [
     {
+        id:"2026-12-09-registro-meet", date:"2026-12-09", category:"Nueva función", icon:"update",
+        title:"Registro de reuniones de Google Meet", summary:"Desde Perfil → Conectores puedes autorizar el registro de las reuniones que organizas con tu cuenta corporativa.",
+        sections:[{title:"Qué se guarda", items:["Al finalizar una reunión, BOLD puede guardar el horario y si hubo más de un participante. Puedes detener la recopilación desde el conector."]},
+            {title:"Quién puede consultarlo",items:["El acceso a Calendario → Registro de Meet está reservado a IT y Dirección. Desde allí pueden consultar el historial, buscar por empleado y añadir una referencia de cliente o proyecto."]}],
+    },
+    {
         id: "2026-12-09-tres-autenticadores", date: "2026-12-09", category: "Seguridad", icon: "profile",
         title: "Hasta tres autenticadores por cuenta", summary: "Añade un teléfono o un dispositivo de respaldo desde la configuración MFA de tu perfil.",
         sections: [{title: "Gestionar dispositivos", items: ["Ponle un nombre a cada dispositivo, escanea su QR y confirma el código de seis dígitos. Cualquiera de los tres puede verificar tu identidad.", "Puedes retirar un dispositivo individual. Al añadir otro, tus códigos de recuperación existentes siguen vigentes."]}],

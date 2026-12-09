@@ -32,7 +32,7 @@ PROFILE_PATHS = {
 INTERACTIVE_PARTS = {
     "oauth", "configuration", "websocket-ticket", "phone", "editor", "open-office",
     "published-view", "push", "task-drafts", "grant", "outbox-grant",
-    "ticket", "draft-grants", "phone-transfers",
+    "ticket", "draft-grants", "phone-transfers", "meet-history",
 }
 
 

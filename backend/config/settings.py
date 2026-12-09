@@ -298,6 +298,7 @@ CELERY_TASK_ALWAYS_EAGER = os.environ.get(
 ).lower() == "true"
 CELERY_TASK_EAGER_PROPAGATES = False
 CELERY_BEAT_SCHEDULE = {
+    "sync-meet-history": {"task": "boldApp.workspace.tasks.schedule_meet_sync", "schedule": 60.0},
     "recover-web-push": {"task": "boldApp.notificaciones.tasks.drain_web_push", "schedule": 30.0},
     "run-channel-automations": {"task": "boldApp.mensajeria.automation_tasks.run_channel_automations", "schedule": 60.0},
     "recover-media-uploads": {"task": "boldApp.mensajeria.upload_tasks.drain_media_uploads", "schedule": 60.0},
@@ -409,5 +410,6 @@ BOLD_ASSISTANT_PILOT_UNIT_IDS = tuple(value.strip().lower() for value in os.envi
 
 REPORTS_PILOT_ENABLED = os.environ.get('REPORTS_PILOT_ENABLED', 'false').lower() == 'true'
 VAULT_IT_UNIT_ID = os.environ.get("VAULT_IT_UNIT_ID", "").strip().lower()
+MEET_HISTORY_IT_UNIT_ID = os.environ.get("MEET_HISTORY_IT_UNIT_ID", "").strip().lower() or VAULT_IT_UNIT_ID
 VAULT_KEYS = tuple(key.strip() for key in os.environ.get("BOLD_VAULT_KEYS", "").split(",") if key.strip())
 REPORTS_PILOT_UNIT_IDS = tuple(value.strip().lower() for value in os.environ.get('REPORTS_PILOT_UNIT_IDS', '').split(',') if value.strip())

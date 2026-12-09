@@ -9,6 +9,7 @@ from django.conf import settings
 from django.core import signing
 from django.core.cache import cache
 from django.http import HttpResponse
+from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
@@ -16,7 +17,7 @@ from rest_framework.views import APIView
 
 from boldApp.autenticacion.models import AuthSession
 from boldApp.autenticacion.services import encrypt_secret
-from .models import GoogleConnection
+from .models import GoogleConnection, MeetSync
 from .service import configured
 from .google_config import SCOPES as SERVICE_SCOPES, credentials, configuration, public_connection, company_account
 
@@ -42,7 +43,7 @@ class StartView(APIView):
         allowed_services = getattr(settings, "GOOGLE_WORKSPACE_OAUTH_ALLOWED_SERVICES", None)
         if allowed_services is None:
             # Preserve the existing production consent. Meet remains opt-in.
-            requested_scopes = SERVICE_SCOPES["meet"] if service == "meet" else set().union(*(scopes for key, scopes in SERVICE_SCOPES.items() if key != "meet"))
+            requested_scopes = SERVICE_SCOPES[service] if service in ("meet", "meet_history") else set().union(*(scopes for key, scopes in SERVICE_SCOPES.items() if key not in ("meet", "meet_history")))
         else:
             # Isolated acceptance can request Drive without Gmail/Calendar/etc.
             # Invalid restrictions must fail closed, not fall back to all scopes.
@@ -51,7 +52,7 @@ class StartView(APIView):
                 raise ValidationError("No hay servicios Google autorizados en este entorno.")
             if service != "all" and service not in allowed_services:
                 raise ValidationError("Este servicio Google no está habilitado en el entorno de pruebas.")
-            selected = {service} if service != "all" else set(allowed_services) - {"meet"}
+            selected = {service} if service != "all" else set(allowed_services) - {"meet", "meet_history"}
             if not selected:
                 raise ValidationError("Selecciona un servicio Google autorizado.")
             requested_scopes = set().union(*(SERVICE_SCOPES[key] for key in selected))
@@ -108,6 +109,9 @@ class CallbackView(APIView):
                 return popup("failed", origin)
             if not company_account(account["email"]):
                 return popup("wrong_account", origin)
+            history = state.get("service") == "meet_history"
+            if history and account["email"].casefold() != session.user_account.email.casefold():
+                return popup("wrong_account", origin)
             previous = GoogleConnection.objects.filter(user=session.user_account, subject=account["sub"]).first()
             refresh = encrypt_secret(token["refresh_token"]) if token.get("refresh_token") else previous.refresh_token_encrypted if previous and previous.client_id in ("", identity) else ""
             if not refresh:
@@ -118,7 +122,17 @@ class CallbackView(APIView):
                 calendar = requests.get("https://www.googleapis.com/calendar/v3/calendars/primary", headers={"Authorization": "Bearer " + token["access_token"]}, params={"fields": "timeZone"}, timeout=15)
                 if calendar.status_code == 200:
                     zone = calendar.json().get("timeZone", "UTC")
-            GoogleConnection.objects.update_or_create(user=session.user_account, defaults={"email": account["email"], "subject": account["sub"], "client_id": identity, "time_zone": zone, "scopes": granted, "refresh_token_encrypted": refresh, "access_token_encrypted": encrypt_secret(token["access_token"]), "expires_at": timezone.now() + timedelta(seconds=token.get("expires_in", 3600))})
+            if history and not SERVICE_SCOPES["meet_history"] <= set(granted.split()):
+                return popup("failed", origin)
+            with transaction.atomic():
+                old = GoogleConnection.objects.select_for_update().filter(user=session.user_account).first()
+                if old and (old.subject != account["sub"] or old.client_id not in ("", identity)
+                            or not SERVICE_SCOPES["meet_history"] <= set(granted.split())):
+                    MeetSync.objects.filter(connection=old).delete()
+                conn, _ = GoogleConnection.objects.update_or_create(user=session.user_account, defaults={"email": account["email"], "subject": account["sub"], "client_id": identity, "time_zone": zone, "scopes": granted, "refresh_token_encrypted": refresh, "access_token_encrypted": encrypt_secret(token["access_token"]), "expires_at": timezone.now() + timedelta(seconds=token.get("expires_in", 3600))})
+                if history:
+                    now = timezone.now()
+                    MeetSync.objects.get_or_create(connection=conn, defaults={"consent_at": now, "next_run": now})
         except (requests.RequestException, KeyError, ValueError):
             return popup("failed", origin)
         return popup("connected", origin)

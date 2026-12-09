@@ -176,6 +176,7 @@ services:
         required: false
     environment:
       <<: *backend-environment
+      MEET_HISTORY_IT_UNIT_ID: "${MEET_HISTORY_IT_UNIT_ID:-}"
       VAULT_IT_UNIT_ID: "${VAULT_IT_UNIT_ID:-}"
     command:
       - sh

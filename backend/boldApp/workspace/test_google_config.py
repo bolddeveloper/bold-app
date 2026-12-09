@@ -218,7 +218,7 @@ class GoogleConfigurationTests(TestCase):
         values = parse_qs(urlparse(result.data["authorization_url"]).query)
         self.assertEqual(values["include_granted_scopes"], ["true"])
         self.assertIn(next(iter(SCOPES["tasks"])), values["scope"][0])
-        self.assertEqual(set(values["scope"][0].split()), {"openid", "email"} | set().union(*(scopes for key, scopes in SCOPES.items() if key != "meet")))
+        self.assertEqual(set(values["scope"][0].split()), {"openid", "email"} | set().union(*(scopes for key, scopes in SCOPES.items() if key not in ("meet", "meet_history"))))
         meet = self.client.post("/api/v2/workspace/oauth/start/", {"service": "meet"}, format="json")
         meet_values = parse_qs(urlparse(meet.data["authorization_url"]).query)
         self.assertEqual(set(meet_values["scope"][0].split()), {"openid", "email"} | SCOPES["meet"])
