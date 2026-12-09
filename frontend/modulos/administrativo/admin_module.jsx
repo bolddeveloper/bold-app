@@ -258,7 +258,7 @@ function SessionHistory({ employeeId }) {
     </section>;
 }
 
-function EmployeeDetail({ employee, employees, organization, onRefresh, onEditName, onEditEmail, onAssignPosition, onReleasePosition, runAction, onPreviewOffboarding, offboarding, onExecuteOffboarding, busy }) {
+function EmployeeDetail({ employee, employees, organization, onRefresh, onEditName, onEditEmail, onAssignPosition, onReleasePosition, runAction, onPreviewOffboarding, offboarding, onExecuteOffboarding, offboardingResult, busy }) {
     const [assigningPosition, setAssigningPosition] = useState(false);
     useEffect(() => setAssigningPosition(false), [employee.id]);
     const account = employee.account;
@@ -285,19 +285,21 @@ function EmployeeDetail({ employee, employees, organization, onRefresh, onEditNa
             {account?.is_active ? <button className="is_danger" onClick={() => runAction("deactivate", "Desactivar cuenta")}>Desactivar cuenta</button> : <button onClick={() => runAction("reactivate", "Reactivar cuenta")}>Reactivar cuenta</button>}
         </div><p className="admin_security_note"><ShieldCheck size={16} /> Las acciones sensibles requieren MFA reciente del administrador autorizado y quedan auditadas.</p></section>
         <SessionHistory employeeId={employee.id} />
-        <section className="admin_danger_zone"><h3>Baja y transferencia</h3><p>Previsualiza todas las responsabilidades antes de desactivar al empleado.</p><button type="button" onClick={onPreviewOffboarding}>Preparar baja</button>
-            {offboarding && <form className="admin_offboarding" onSubmit={onExecuteOffboarding}><p><strong>{offboarding.modules.reduce((sum, module) => sum + module.resources.length, 0)}</strong> responsabilidades detectadas y <strong>{offboarding.active_sessions}</strong> sesiones activas.</p><label>Transferir por defecto a<AdminSelect name="default_target_assignment" label="Transferir por defecto a" required options={[{ value: "", label: "Seleccionar reemplazo" }, ...targets.map(row => ({ value: row.id, label: `${row.employee_name} · ${row.role_title} · ${row.unit_name}` }))]} /></label><label>Motivo<textarea name="reason" minLength="8" required /></label><button className="admin_danger_button" type="submit" disabled={busy}>Ejecutar baja y transferencia</button></form>}
+        <section className="admin_danger_zone"><h3>Baja y transferencia</h3><p>Previsualiza todas las responsabilidades antes de desactivar al empleado.</p><button type="button" onClick={onPreviewOffboarding} disabled={busy || !employee.is_active || offboardingResult?.completed}>Preparar baja</button>
+            {offboardingResult && <p className={`admin_notice ${offboardingResult.isError ? "is_error" : ""}`} role={offboardingResult.isError ? "alert" : "status"}>{offboardingResult.message}</p>}
+            {offboarding && <form className="admin_offboarding" onSubmit={onExecuteOffboarding}><p><strong>{offboarding.modules.reduce((sum, module) => sum + module.resources.length, 0)}</strong> responsabilidades detectadas y <strong>{offboarding.active_sessions}</strong> sesiones activas.</p><label>Transferir por defecto a<AdminSelect name="default_target_assignment" label="Transferir por defecto a" required options={[{ value: "", label: "Seleccionar reemplazo" }, ...targets.map(row => ({ value: row.id, label: `${row.employee_name} · ${row.role_title} · ${row.unit_name}` }))]} /></label><label>Motivo<textarea name="reason" minLength="8" maxLength="1000" required /></label><button className="admin_danger_button" type="submit" disabled={busy}>{busy ? "Procesando…" : "Ejecutar baja y transferencia"}</button></form>}
         </section>
         <button className="admin_refresh_detail" type="button" onClick={onRefresh}><RefreshCw size={15} /> Actualizar ficha</button>
     </article>;
 }
 
-function Employees({ rows, organization, reload, refreshDirectory, setNotice, temporaryPasswordEnabled }) {
+export function Employees({ rows, organization, reload, refreshDirectory, setNotice, temporaryPasswordEnabled }) {
     const [selectedId, setSelectedId] = useState(rows[0]?.id || "");
     const [query, setQuery] = useState("");
     const [creating, setCreating] = useState(false);
     const [busy, setBusy] = useState(false);
     const [offboarding, setOffboarding] = useState(null);
+    const [offboardingResult, setOffboardingResult] = useState(null);
     const employee = rows.find(item => item.id === selectedId) || rows[0];
     const filtered = rows.filter(item => `${item.full_name} ${item.account?.email || ""}`.toLowerCase().includes(query.toLowerCase()));
 
@@ -434,36 +436,54 @@ function Employees({ rows, organization, reload, refreshDirectory, setNotice, te
             setBusy(false);
         }
     }
-    async function preview() { try { setOffboarding(await adminApi.offboardingPreview(employee.id)); } catch (error) { setNotice(error.message, true); } }
+    async function preview() {
+        setBusy(true);
+        setOffboardingResult(null);
+        try { setOffboarding(await adminApi.offboardingPreview(employee.id)); }
+        catch (error) { setOffboardingResult({employeeId: employee.id, message: error.message, isError: true}); }
+        finally { setBusy(false); }
+    }
     async function executeOffboarding(event) {
         event.preventDefault();
-        const confirmed = await adminDialog({
-            title: "¿Confirmar baja del empleado?",
-            text: "Se desactivará al empleado, se transferirán sus responsabilidades y se cerrarán sus sesiones.",
-            icon: "warning",
-            showCancelButton: true,
-            confirmButtonText: "Confirmar baja",
-        });
-        if (!confirmed.isConfirmed) return;
+        if (busy || offboarding?.employee_id !== employee.id) return;
         const form = new FormData(event.currentTarget);
+        const payload = {
+            reason: form.get("reason"),
+            default_target_assignment: form.get("default_target_assignment"),
+            allow_unassigned: false,
+        };
         setBusy(true);
+        setOffboardingResult(null);
         try {
-            await adminApi.offboard(employee.id, {
-                reason: form.get("reason"),
-                default_target_assignment: form.get("default_target_assignment"),
-                allow_unassigned: false,
+            const confirmed = await adminDialog({
+                title: "¿Confirmar baja del empleado?",
+                text: `Se dará de baja a ${employee.full_name}, se transferirán sus responsabilidades y se cerrarán sus sesiones.`,
+                icon: "warning",
+                showCancelButton: true,
+                confirmButtonText: "Confirmar baja",
             });
+            if (!confirmed.isConfirmed) return;
+            try {
+                await adminApi.offboard(employee.id, payload);
+            } catch (error) {
+                if (error.status !== 403 || !/\bMFA\b/i.test(error.fields?.detail || "")) throw error;
+                const code = await askText("Confirmar baja. Código MFA", "", 6);
+                if (!code) return;
+                await coreApi.stepUpMfa(code);
+                await adminApi.offboard(employee.id, payload);
+            }
             setOffboarding(null);
-            setNotice("Baja completada y responsabilidades transferidas.");
-            await reload();
+            setOffboardingResult({employeeId: employee.id, completed: true, message: "Baja completada y responsabilidades transferidas."});
         } catch (error) {
-            setNotice(error.message, true);
+            setOffboardingResult({employeeId: employee.id, message: error.fields?.detail || error.message, isError: true});
+            return;
         } finally {
             setBusy(false);
         }
+        await reload();
     }
 
-    return <div className="admin_directory"><aside><div className="admin_directory_tools"><label><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar empleado" /></label><button type="button" aria-label="Crear empleado" onClick={() => setCreating(true)}><UserPlus size={18} /></button></div><div className="admin_employee_list">{filtered.map(item => <button className={item.id === employee?.id ? "is_selected" : ""} type="button" key={item.id} onClick={() => { setSelectedId(item.id); setOffboarding(null); }}><span>{item.full_name}</span><small>{item.account?.email || "Sin cuenta"}</small></button>)}</div></aside><main>{creating ? <CreateEmployee positions={organization.positions} onCreate={create} onCancel={() => setCreating(false)} busy={busy} temporaryPasswordEnabled={temporaryPasswordEnabled} /> : employee ? <EmployeeDetail employee={employee} employees={rows} organization={organization} onRefresh={reload} onEditName={editName} onEditEmail={editEmail} onAssignPosition={assignPosition} onReleasePosition={releasePosition} runAction={runAction} onPreviewOffboarding={preview} offboarding={offboarding} onExecuteOffboarding={executeOffboarding} busy={busy} /> : <p>No hay empleados.</p>}</main></div>;
+    return <div className="admin_directory"><aside><div className="admin_directory_tools"><label><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar empleado" /></label><button type="button" aria-label="Crear empleado" onClick={() => setCreating(true)}><UserPlus size={18} /></button></div><div className="admin_employee_list">{filtered.map(item => <button className={item.id === employee?.id ? "is_selected" : ""} type="button" key={item.id} onClick={() => { setSelectedId(item.id); setOffboarding(null); setOffboardingResult(null); }}><span>{item.full_name}</span><small>{item.account?.email || "Sin cuenta"}</small></button>)}</div></aside><main>{creating ? <CreateEmployee positions={organization.positions} onCreate={create} onCancel={() => setCreating(false)} busy={busy} temporaryPasswordEnabled={temporaryPasswordEnabled} /> : employee ? <EmployeeDetail employee={employee} employees={rows} organization={organization} onRefresh={reload} onEditName={editName} onEditEmail={editEmail} onAssignPosition={assignPosition} onReleasePosition={releasePosition} runAction={runAction} onPreviewOffboarding={preview} offboarding={offboarding?.employee_id === employee.id ? offboarding : null} offboardingResult={offboardingResult?.employeeId === employee.id ? offboardingResult : null} onExecuteOffboarding={executeOffboarding} busy={busy} /> : <p>No hay empleados.</p>}</main></div>;
 }
 
 export function Audit({ page, onPage }) {
