@@ -386,6 +386,76 @@ class AdministrationApiTests(TestCase):
         )
         self.assertEqual(occupied_response.status_code, 400)
 
+    def test_change_position_transfers_work_to_same_employee_and_releases_only_origin(self):
+        from boldApp.tareas.models import PersonalTaskBoard, ProjectMember, TaskExecution, TaskFollower, TaskPhase
+
+        unit = OrganizationalUnit.objects.get(name="Marketing")
+        person = Employee.objects.create(full_name="Empleado en ascenso")
+        def assign(order, employee):
+            position = Position.objects.create(unit=unit, job_role=JobRole.objects.first(), display_order=order)
+            return PositionAssignment.objects.create(position=position, employee=employee)
+        source, target = assign(91, person), assign(92, person)
+        outsider = assign(93, Employee.objects.create(full_name="Otro empleado"))
+        status = TaskStatus.objects.filter(unit=unit).first()
+        task = Task.objects.create(unit=unit, status=status, priority="medium", title="Conservar",
+                                   assignee_assignment=source, created_by_assignment=source)
+        own = Task.objects.create(unit=unit, status=status, priority="medium", title="Solo autor",
+                                  created_by_assignment=source)
+        for assignment in (source, target):
+            TaskFollower.objects.create(task=task, assignment=assignment, notification_level="all")
+        project = Project.objects.create(unit=unit, owner_assignment=source, created_by_assignment=source,
+                                         name="Proyecto de ascenso", status="active")
+        ProjectMember.objects.create(project=project, assignment=source, added_by_assignment=source,
+                                     member_role="member", status="active")
+        execution, _ = TaskExecution.objects.get_or_create(task=task)
+        phase = TaskPhase.objects.create(execution=execution, name="Revisión", lead=source, unit=unit)
+        phase.responsible.add(source, target)
+        past = TaskPhase.objects.create(execution=execution, name="Terminado", lead=source, unit=unit, status="completed")
+        PersonalTaskBoard.objects.create(assignment=source, sections=[{"id":"a","label":"Hoy"}], task_sections={str(task.pk):"a"})
+        PersonalTaskBoard.objects.create(assignment=target, sections=[{"id":"b","label":"Hoy"}])
+
+        url = f"/api/v2/administration/employees/{person.pk}/release-position/"
+        body = {"assignment": str(source.pk), "reason": "Cambio de cargo solicitado"}
+        for invalid in (source, outsider):
+            self.assertEqual(self.client.post(url, {**body, "target_assignment": str(invalid.pk)}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(url, body, format="json").status_code, 409)
+        body["target_assignment"] = str(target.pk)
+        from boldApp.core.models import GrantAuthority
+        authority = GrantAuthority.objects.create(assignment=source, target_unit=unit, granted_by_assignment=self.owner_assignment,
+                                                  valid_until=timezone.now() + timedelta(days=1))
+        self.assertEqual(self.client.post(url, body, format="json").status_code, 409)
+        authority.is_active = False
+        authority.save(update_fields=["is_active"])
+        other_unit = OrganizationalUnit.objects.exclude(pk=unit.pk).first()
+        foreign_position = Position.objects.create(unit=other_unit, job_role=target.position.job_role, display_order=98)
+        foreign = PositionAssignment.objects.create(employee=person, position=foreign_position)
+        rejected = self.client.post(url, {**body, "target_assignment": str(foreign.pk)}, format="json")
+        self.assertEqual(rejected.status_code, 400)
+        task.refresh_from_db(); source.refresh_from_db()
+        self.assertTrue(source.is_active)
+        self.assertEqual(task.assignee_assignment, source)
+        self.assertFalse(project.members.filter(assignment=target).exists())
+        response = self.client.post(url, body, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(self.client.post(url, body, format="json").status_code, 400)
+        source.refresh_from_db(); target.refresh_from_db(); task.refresh_from_db()
+        project.refresh_from_db(); phase.refresh_from_db(); execution.refresh_from_db(); past.refresh_from_db()
+        self.assertFalse(source.is_active)
+        self.assertTrue(target.is_active)
+        self.assertEqual(task.assignee_assignment, target)
+        self.assertEqual(task.created_by_assignment, source)
+        self.assertEqual(list(task.followers.values_list("assignment_id", flat=True)), [target.pk])
+        self.assertTrue(own.followers.filter(assignment=target).exists())
+        self.assertEqual(project.owner_assignment, target)
+        self.assertTrue(project.members.filter(status="active", assignment=target).exists())
+        self.assertEqual(phase.lead, target)
+        self.assertEqual(list(phase.responsible.all()), [target])
+        self.assertGreater(execution.version, 1)
+        self.assertEqual(past.lead, source)
+        self.assertEqual(PersonalTaskBoard.objects.get(assignment=target).task_sections[str(task.pk)], "b")
+        next_occupant = PositionAssignment.objects.create(employee=outsider.employee, position=source.position)
+        self.assertFalse(Task.objects.filter(assignee_assignment=next_occupant).exists())
+
     def test_owner_can_release_an_assignment_without_responsibilities_and_open_the_vacancy(self):
         employee = Employee.objects.create(full_name="Persona sin responsabilidades")
         unit = OrganizationalUnit.objects.get(name="Marketing")

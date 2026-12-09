@@ -9,7 +9,7 @@ export const adminApi = {
     updateEmployee: (id, body) => http.request(`/api/v2/administration/employees/${id}/`, { method: "PATCH", body }),
     resendInvitation: id => http.request(`/api/v2/administration/employees/${id}/resend-invitation/`, { method: "POST", body: {} }),
     assignPosition: (id, position, reason) => http.request(`/api/v2/administration/employees/${id}/assign-position/`, { method: "POST", body: { position, reason } }),
-    releasePosition: (id, assignment, reason) => http.request(`/api/v2/administration/employees/${id}/release-position/`, { method: "POST", body: { assignment, reason } }),
+    releasePosition: (id, assignment, reason, targetAssignment) => http.request(`/api/v2/administration/employees/${id}/release-position/`, { method: "POST", body: { assignment, reason, ...(targetAssignment ? {target_assignment: targetAssignment} : {}) } }),
     sessions: (id, { page = 1, pageSize = 8, dateFrom = "", dateTo = "" } = {}) => {
         const query = new URLSearchParams({ employee: id, page: String(page), page_size: String(pageSize) });
         if (dateFrom) query.set("date_from", dateFrom);

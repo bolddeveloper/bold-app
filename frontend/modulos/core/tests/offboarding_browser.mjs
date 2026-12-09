@@ -22,9 +22,14 @@ try {
     const preview = {employee_id: "source", active_sessions: 0, modules: [{resources: [{required: true}]}]};
     let response = {status: 400, json: {detail: "El proyecto requiere un destino de la misma unidad."}};
     let verified = 0;
+    const transfers = [];
     await page.route("**/api/v2/**", async route => {
         const url = new URL(route.request().url());
         if (url.pathname.endsWith("/offboarding-preview/")) return route.fulfill({json: preview});
+        if (url.pathname.endsWith("/release-position/")) {
+            transfers.push(route.request().postDataJSON());
+            return route.fulfill({json: {}});
+        }
         if (url.pathname.endsWith("/offboard/")) {
             payloads.push(route.request().postDataJSON());
             return route.fulfill(response);
@@ -64,8 +69,20 @@ try {
     assert.equal(verified, 1);
     assert.deepEqual(payloads, Array(3).fill({reason: "Motivo de prueba", default_target_assignment: "assignment", allow_unassigned: false}));
     assert.equal(await form.count(), 0);
+    await page.locator(".admin_position_row").filter({hasText: "Junior"}).getByRole("button", {name: "Trasladar trabajo y retirar"}).click();
+    await page.locator(".swal2-select").selectOption("mid");
+    await page.getByRole("button", {name: "Continuar", exact: true}).click();
+    await page.getByText(/pasarán de Junior · IT a Mid · IT/).waitFor();
+    await page.getByRole("button", {name: "Continuar", exact: true}).click();
+    await page.locator(".swal2-input").fill("Ascenso de prueba");
+    await page.getByRole("button", {name: "Continuar", exact: true}).click();
+    await page.locator(".swal2-input").fill("123456");
+    await page.getByRole("button", {name: "Continuar", exact: true}).click();
+    await page.getByText("Cambio de cargo completado").waitFor();
+    assert.deepEqual(transfers, [{assignment: "junior", reason: "Ascenso de prueba", target_assignment: "mid"}]);
+    assert.equal(verified, 2);
     assert.deepEqual(errors, []);
-    console.log("Baja verificada: cancelación, rechazo visible, motivo conservado, MFA y confirmación.");
+    console.log("Baja y cambio de cargo verificados con confirmación, origen, destino y MFA.");
 } finally {
     await browser?.close();
     await server.close();

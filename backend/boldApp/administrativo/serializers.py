@@ -345,6 +345,7 @@ class AssignmentCreateSerializer(serializers.Serializer):
 
 
 class AssignmentReleaseSerializer(serializers.Serializer):
+    target_assignment = serializers.UUIDField(required=False)
     assignment = serializers.PrimaryKeyRelatedField(
         queryset=PositionAssignment.objects.filter(is_active=True, released_at__isnull=True)
     )

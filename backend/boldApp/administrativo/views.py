@@ -137,6 +137,10 @@ def _assignment_blockers(employee, assignment):
                     "resource_id": resource.get("resource_id"),
                     "label": resource.get("label"),
                 })
+    from boldApp.tareas.models import TaskFollower, TaskPhase
+    collaborations = TaskFollower.objects.filter(assignment=assignment, task__deleted_at__isnull=True).count()
+    phases = TaskPhase.objects.filter(Q(lead=assignment) | Q(responsible=assignment),
+                                     archived_at__isnull=True).exclude(status__in=["completed", "skipped"]).distinct().count()
     access_grants = AccessGrant.objects.filter(
         grantee_assignment=assignment,
         status=AccessGrant.STATUS_ACTIVE,
@@ -149,6 +153,8 @@ def _assignment_blockers(employee, assignment):
     ).count()
     return {
         "resources": resources,
+        "collaborations": collaborations,
+        "phases": phases,
         "access_grants": access_grants,
         "grant_authorities": grant_authorities,
     }
@@ -407,11 +413,13 @@ class AdminEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(AdminEmployeeSerializer(employee).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"], url_path="release-position")
+    @transaction.atomic
     def release_position(self, request, pk=None):
         employee = self.get_object()
         serializer = AssignmentReleaseSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         requested_assignment = serializer.validated_data["assignment"]
+        target_id = serializer.validated_data.get("target_assignment")
         if requested_assignment.employee_id != employee.id:
             raise ValidationError({"assignment": "La asignación no pertenece a este empleado."})
         account = getattr(employee, "user_account", None)
@@ -425,12 +433,17 @@ class AdminEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
         with transaction.atomic():
-            assignment = (
-                # Lock the assignment and vacancy, not nullable account joins.
-                PositionAssignment.objects.select_for_update(of=("self", "position"))
-                .select_related("position__unit", "position__job_role", "employee__user_account")
-                .get(pk=requested_assignment.pk, employee=employee)
-            )
+            locked = {row.pk: row for row in PositionAssignment.objects.select_for_update(of=("self", "position"))
+                      .select_related("position__unit", "position__job_role")
+                      .filter(employee=employee, pk__in=[requested_assignment.pk, target_id]).order_by("pk")}
+            assignment = locked[requested_assignment.pk]
+            target = locked.get(target_id)
+            if target_id:
+                if (not employee.is_active or not target or target == assignment
+                        or not target.is_active or target.released_at):
+                    raise ValidationError({"detail": "Elige otra plaza activa del mismo empleado."})
+                assert_position_manageable(request, assignment.position)
+                assert_position_manageable(request, target.position)
             if not assignment.is_active or assignment.released_at is not None:
                 fail_administrative_action(admin_action, request, "assignment_already_released")
                 return Response(
@@ -445,9 +458,10 @@ class AdminEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
                 )
 
             blockers = _assignment_blockers(employee, assignment)
-            if blockers["resources"] or blockers["access_grants"] or blockers["grant_authorities"]:
+            if ((not target and (blockers["resources"] or blockers["phases"] or blockers["collaborations"]))
+                    or blockers["access_grants"] or blockers["grant_authorities"]):
                 blocker_counts = {
-                    "resources": len(blockers["resources"]),
+                    "resources": len(blockers["resources"]) + blockers["phases"] + blockers["collaborations"],
                     "access_grants": blockers["access_grants"],
                     "grant_authorities": blockers["grant_authorities"],
                 }
@@ -459,7 +473,8 @@ class AdminEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
                 )
                 return Response(
                     {
-                        "detail": "La plaza aún tiene responsabilidades o accesos activos. Transfiérelos o revócalos antes de retirarla.",
+                        "detail": ("Revisa y revoca los permisos y delegaciones activos de la plaza anterior antes del cambio."
+                                   if target else "La plaza aún tiene responsabilidades o accesos activos. Transfiérelos o revócalos antes de retirarla."),
                         "code": "assignment_has_active_responsibilities",
                         "blockers": blocker_counts,
                     },
@@ -467,6 +482,11 @@ class AdminEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
                 )
 
             now = timezone.now()
+            transfer = {}
+            if target:
+                from boldApp.tareas.position_transfer import transfer_assignment_work
+                transfer = {"target_assignment": str(target.pk),
+                            "transferred": transfer_assignment_work(assignment, target, request.assignment)}
             before = {
                 "assignment_id": str(assignment.id),
                 "position_id": str(assignment.position_id),
@@ -481,7 +501,7 @@ class AdminEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
                 admin_action,
                 request,
                 changes={"before": before, "after": {**before, "is_active": False, "released_at": now.isoformat()}},
-                metadata={"assignment_id": str(assignment.id), "position_id": str(assignment.position_id)},
+                metadata={"assignment_id": str(assignment.id), "position_id": str(assignment.position_id), **transfer},
             )
         return Response(AdminEmployeeSerializer(employee).data)
 

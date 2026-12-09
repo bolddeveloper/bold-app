@@ -273,7 +273,7 @@ function EmployeeDetail({ employee, employees, organization, onRefresh, onEditNa
     return <article className="admin_employee_detail">
         <header><div className="admin_person_avatar"><AvatarImage url={account?.avatar_url} initials={employee.full_name.split(/\s+/).map(part => part[0]).slice(0, 2).join("")} /></div><div><div className="admin_employee_name"><h2>{employee.full_name}</h2><button type="button" onClick={onEditName} disabled={busy} aria-label={`Editar nombre de ${employee.full_name}`} title="Editar nombre"><Pencil size={15} /></button></div><div className="admin_employee_email"><p>{account?.email || "Sin cuenta"}</p>{account && <button type="button" onClick={onEditEmail} disabled={busy} aria-label={`Editar correo de ${employee.full_name}`} title="Corregir correo"><Pencil size={14} /></button>}</div></div><span className={`admin_status ${account?.is_active ? "is_active" : ""}`}>{account?.is_active ? "Activa" : "Inactiva"}</span></header>
         <dl className="admin_detail_grid"><div><dt>MFA</dt><dd>{account?.mfa_enabled ? "Configurado" : "Sin configurar"}</dd></div><div><dt>Sesiones</dt><dd>{account?.active_sessions ?? 0}</dd></div><div><dt>Correo verificado</dt><dd>{account?.email_verified_at ? "Sí" : "Pendiente"}</dd></div><div><dt>Último acceso</dt><dd>{dateTime(account?.last_login)}</dd></div></dl>
-        <section className="admin_employee_positions"><div className="admin_section_heading"><h3>Cargos</h3><button type="button" onClick={() => setAssigningPosition(current => !current)} disabled={!employee.is_active || !vacantPositions.length}>{assigningPosition ? "Cancelar" : "Asignar plaza"}</button></div>{employee.assignments.filter(row => row.is_active).map(row => <div className="admin_position_row" key={row.id}><p>{row.role_title} · {row.unit_name}</p>{!account?.is_superuser && <button type="button" className="admin_release_position" disabled={busy} onClick={() => onReleasePosition(row)}>Retirar</button>}</div>)}{!employee.assignments.some(row => row.is_active) && <p>Sin cargo activo.</p>}{!vacantPositions.length && <small>No hay plazas abiertas y vacantes disponibles.</small>}
+        <section className="admin_employee_positions"><div className="admin_section_heading"><h3>Cargos</h3><button type="button" onClick={() => setAssigningPosition(current => !current)} disabled={!employee.is_active || !vacantPositions.length}>{assigningPosition ? "Cancelar" : "Asignar plaza"}</button></div>{employee.assignments.filter(row => row.is_active).map(row => <div className="admin_position_row" key={row.id}><p>{row.role_title} · {row.unit_name}</p>{!account?.is_superuser && <>{employee.is_active && employee.assignments.some(other => other.is_active && other.id !== row.id) && <button type="button" disabled={busy} onClick={() => onReleasePosition(row, true)}>Trasladar trabajo y retirar</button>}<button type="button" className="admin_release_position" disabled={busy} onClick={() => onReleasePosition(row)}>Retirar</button></>}</div>)}{!employee.assignments.some(row => row.is_active) && <p>Sin cargo activo.</p>}{!vacantPositions.length && <small>No hay plazas abiertas y vacantes disponibles.</small>}
             {assigningPosition && <form className="admin_assignment_form" onSubmit={assignPosition}><label>Plaza vacante<AdminSelect name="position" label="Plaza vacante" required options={[{ value: "", label: "Seleccionar plaza" }, ...vacantPositions.map(item => ({ value: item.id, label: positionLabel(item) }))]} /></label><label>Motivo<textarea name="reason" minLength="8" maxLength="1000" required placeholder="Explica por qué se asigna esta plaza" /></label><button className="admin_primary" type="submit" disabled={busy}>{busy ? "Asignando…" : "Confirmar asignación"}</button></form>}
         </section>
         <section><h3>Seguridad de la cuenta</h3><div className="admin_action_grid">
@@ -410,11 +410,28 @@ export function Employees({ rows, organization, reload, refreshDirectory, setNot
             setBusy(false);
         }
     }
-    async function releasePosition(assignment) {
+    async function releasePosition(assignment, withTransfer = false) {
         if (!employee || employee.account?.is_superuser) return;
+        let destination;
+        const origin = `${assignment.role_title} · ${assignment.unit_name}`;
+        if (withTransfer) {
+            const options = employee.assignments.filter(row => row.is_active && row.id !== assignment.id);
+            const choice = await adminDialog({
+                title: "Cambiar de cargo",
+                text: `Trabajo de ${employee.full_name} en ${origin}.`,
+                input: "select", inputLabel: "Plaza que recibirá las responsabilidades",
+                inputOptions: Object.fromEntries(options.map(row => [row.id, `${row.role_title} · ${row.unit_name}`])),
+                inputPlaceholder: "Seleccionar plaza de destino",
+                inputValidator: value => value ? undefined : "Selecciona la nueva plaza.",
+                showCancelButton: true,
+            });
+            if (!choice.isConfirmed) return;
+            destination = options.find(row => row.id === choice.value);
+            if (!destination) return;
+        }
         const confirmed = await adminDialog({
-            title: "¿Retirar esta plaza?",
-            text: `${assignment.role_title} · ${assignment.unit_name} quedará vacante. La operación se rechazará si aún tiene responsabilidades o accesos activos.`,
+            title: destination ? "¿Trasladar el trabajo y retirar la plaza anterior?" : "¿Retirar esta plaza?",
+            text: destination ? `Las tareas, colaboraciones, proyectos y etapas pendientes de ${employee.full_name} pasarán de ${origin} a ${destination.role_title} · ${destination.unit_name}. La plaza de origen quedará vacante. Los permisos se revisan por separado.` : `${origin} quedará vacante. La operación se rechazará si aún tiene responsabilidades o accesos activos.`,
             icon: "warning",
             showCancelButton: true,
             confirmButtonText: "Continuar",
@@ -427,11 +444,13 @@ export function Employees({ rows, organization, reload, refreshDirectory, setNot
         setBusy(true);
         try {
             await coreApi.stepUpMfa(code);
-            await adminApi.releasePosition(employee.id, assignment.id, reason);
-            setNotice("Plaza retirada y disponible como vacante.");
+            await adminApi.releasePosition(employee.id, assignment.id, reason, destination?.id);
+            if (destination) {
+                await adminDialog({title: "Cambio de cargo completado", text: `El trabajo pasó a ${destination.role_title}. ${origin} quedó vacante.`, icon: "success"});
+            } else setNotice("Plaza retirada y disponible como vacante.");
             await Promise.all([reload(), refreshDirectory()]);
         } catch (error) {
-            setNotice(error.message, true);
+            await adminDialog({title: "No se pudo retirar la plaza", text: error.fields?.detail || error.message, icon: "error"});
         } finally {
             setBusy(false);
         }

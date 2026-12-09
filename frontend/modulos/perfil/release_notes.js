@@ -653,6 +653,12 @@ const vaultNote = {
 
 export const releaseNotes = [
     {
+        id:"2026-12-09-cambio-cargo-tareas", date:"2026-12-09", category:"Mejoras", icon:"update",
+        title:"Cambio de cargo con traslado de trabajo", summary:"Administración puede trasladar el trabajo entre dos plazas activas del mismo empleado y liberar la anterior.",
+        sections:[{title:"Cómo usarlo",items:["En Administración → Empleados → Cargos, pulsa Trasladar trabajo y retirar en la plaza anterior. Elige la nueva plaza, revisa los dos cargos y confirma con motivo y MFA.",
+            "El traslado incluye tareas, colaboraciones, proyectos y etapas pendientes. Revisa los permisos y delegaciones de la plaza anterior antes de retirarla."]}],
+    },
+    {
         id:"2026-12-09-registro-meet-acceso-temporal", date:"2026-12-09", category:"Seguridad", icon:"profile",
         title:"Acceso temporal al registro de Meet", summary:"IT y Dirección pueden solicitar diez minutos de consulta desde el calendario.",
         sections:[{title:"Cómo abrir el historial",items:["En Registro de Meet, pulsa Solicitar acceso. Soporte o la jefatura de IT revisan tu nombre y departamento, y confirman con su autenticador desde su propia sesión."]},
