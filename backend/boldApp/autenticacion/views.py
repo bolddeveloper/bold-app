@@ -24,6 +24,9 @@ from boldApp.core.models import OrganizationalUnit, Permission, PositionAssignme
 from .models import AuthChallenge, AuthMFAMethod, AuthSession
 from .serializers import LoginSerializer, MFADisableSerializer, MFAStepUpSerializer, MFAVerifySerializer, PasswordChangeSerializer, RecoveryConfirmSerializer, RecoveryRequestSerializer, TOTPConfirmSerializer, TOTPSetupSerializer, WebSocketTicketSerializer
 from .services import consume_recovery_code, create_challenge, create_session, decrypt_secret, encrypt_secret, generate_totp_secret, issue_ws_ticket, matching_totp_counter, normalize_email, provisioning_uri, record_event, replace_recovery_codes, revoke_all_sessions, revoke_session, send_password_reset, token_hash
+from .authentication import CookieSessionAuthentication
+from .serializers import DeviceRemovalSerializer
+from .services import consume_step_up_totp
 from .throttles import AccountThrottle, IPThrottle, MFAEnrollmentThrottle, MFAThrottle, RecoveryAccountThrottle, RecoveryIPThrottle, WebSocketTicketThrottle
 
 
@@ -177,24 +180,8 @@ class MFAStepUpView(APIView):
         serializer = MFAStepUpSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         code = serializer.validated_data["code"]
-        method = None
-        matched_counter = None
-        methods = request.user.mfa_methods.select_for_update().filter(
-            is_active=True,
-            method_type=AuthMFAMethod.TYPE_TOTP,
-        )
-        unreadable_secret = False
-        for item in methods:
-            try:
-                counter = matching_totp_counter(decrypt_secret(item.secret_encrypted), code)
-            except InvalidToken:
-                unreadable_secret = True
-                continue
-            if counter is not None and (item.last_totp_counter is None or counter > item.last_totp_counter):
-                method = item
-                matched_counter = counter
-                break
-        if method is None:
+        verified, unreadable_secret = consume_step_up_totp(request.user, code)
+        if not verified:
             if unreadable_secret:
                 return Response({"detail": "No se puede verificar el autenticador con la clave actual del servidor. Contacta al administrador."}, status=status.HTTP_409_CONFLICT)
             record_event(
@@ -213,9 +200,6 @@ class MFAStepUpView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         now = timezone.now()
-        method.last_used_at = now
-        method.last_totp_counter = matched_counter
-        method.save(update_fields=["last_used_at", "last_totp_counter"])
         request.auth.mfa_verified_at = now
         request.auth.auth_strength = "password_totp"
         request.auth.save(update_fields=["mfa_verified_at", "auth_strength"])
@@ -347,6 +331,14 @@ class InvitationConfirmView(APIView):
         return Response({"detail": "Cuenta activada. Ya puedes iniciar sesión."})
 
 
+MAX_TOTP_DEVICES = 3
+
+
+def enrolled_devices(user):
+    return list(user.mfa_methods.filter(is_active=True, method_type=AuthMFAMethod.TYPE_TOTP)
+                .order_by("created_at").values("id", "label"))
+
+
 class TOTPSetupView(APIView):
     permission_classes = [IsAuthenticated]
     throttle_classes = [MFAEnrollmentThrottle]
@@ -390,7 +382,9 @@ class TOTPSetupView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        user.mfa_methods.filter(method_type=AuthMFAMethod.TYPE_TOTP, is_active=False).delete()
+        if len(enrolled_devices(user)) >= MAX_TOTP_DEVICES:
+            return Response({"detail": "Ya tienes tres dispositivos. Retira uno para añadir otro."}, status=409)
+        user.mfa_methods.filter(method_type=AuthMFAMethod.TYPE_TOTP, is_active=False, verified_at__isnull=True).delete()
         secret = generate_totp_secret()
         method = AuthMFAMethod.objects.create(
             user_account=user,
@@ -404,7 +398,7 @@ class TOTPSetupView(APIView):
             user=user,
             actor=user,
             session=request.auth,
-            metadata={"method": "totp", "replacing_existing": bool(active_methods)},
+            metadata={"method": "totp", "additional_device": bool(active_methods)},
         )
         return Response(
             {
@@ -466,7 +460,7 @@ class TOTPConfirmView(APIView):
                 for item in methods
                 if item.id == serializer.validated_data["method_id"]
                 and item.method_type == AuthMFAMethod.TYPE_TOTP
-                and not item.is_active
+                and not item.is_active and item.verified_at is None
             ),
             None,
         )
@@ -483,6 +477,8 @@ class TOTPConfirmView(APIView):
             )
             return Response({"detail": "Código incorrecto."}, status=status.HTTP_400_BAD_REQUEST)
         now = timezone.now()
+        if len(enrolled_devices(user)) >= MAX_TOTP_DEVICES:
+            return Response({"detail": "Ya tienes tres dispositivos activos."}, status=409)
         method.is_active = True
         method.is_primary = not active_methods
         method.verified_at = now
@@ -492,9 +488,42 @@ class TOTPConfirmView(APIView):
         request.auth.mfa_verified_at = now
         request.auth.auth_strength = "password_totp"
         request.auth.save(update_fields=["mfa_verified_at", "auth_strength"])
-        codes = replace_recovery_codes(user)
+        codes = [] if active_methods else replace_recovery_codes(user)
         record_event("mfa.enrolled", request, user=user, actor=user, session=request.auth, metadata={"method": "totp"})
-        return Response({"recovery_codes": codes})
+        return Response({"recovery_codes": codes, "devices": enrolled_devices(user)})
+
+
+class MFADevicesView(APIView):
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [CookieSessionAuthentication]
+    throttle_classes = [MFAEnrollmentThrottle]
+
+    def get(self, request):
+        return Response({"devices": enrolled_devices(request.user)}, headers={"Cache-Control": "private, no-store"})
+
+    @transaction.atomic
+    def post(self, request):
+        form = DeviceRemovalSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
+        user = UserAccount.objects.select_for_update().get(pk=request.user.pk)
+        if not user.check_password(form.validated_data["current_password"]):
+            return Response({"detail": "La contraseña es incorrecta."}, status=400)
+        if not _has_recent_strong_mfa(request.auth):
+            return Response({"detail": "Confirma tu identidad con un código MFA vigente."}, status=403)
+        devices = user.mfa_methods.filter(is_active=True, method_type=AuthMFAMethod.TYPE_TOTP)
+        method = devices.filter(pk=form.validated_data["method_id"]).first()
+        if not method:
+            return Response({"detail": "Este dispositivo ya no está disponible."}, status=404)
+        if devices.count() <= 1:
+            return Response({"detail": "Usa Desactivar MFA para retirar el último dispositivo."}, status=409)
+        primary = method.is_primary
+        method.delete()
+        if primary:
+            first = devices.order_by("created_at").first()
+            first.is_primary = True
+            first.save(update_fields=["is_primary"])
+        record_event("mfa.device_removed", request, user=user, actor=user, session=request.auth)
+        return Response({"devices": enrolled_devices(user)})
 
 
 class MFADisableView(APIView):

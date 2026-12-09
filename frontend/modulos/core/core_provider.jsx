@@ -59,6 +59,7 @@ export function CoreProvider({ children, mockIdentity, loginTitle = "Bold" }) {
     const [recoveryCodes, setRecoveryCodes] = useState([]);
     const [mfaEnabled, setMfaEnabled] = useState(false);
     const [mfaDialogOpen, setMfaDialogOpen] = useState(false);
+    const [devices, setDevices] = useState([]);
     const [mfaManageSetup, setMfaManageSetup] = useState(null);
     const [mfaManageCodes, setMfaManageCodes] = useState([]);
     const [mfaManageBusy, setMfaManageBusy] = useState(false);
@@ -436,6 +437,26 @@ export function CoreProvider({ children, mockIdentity, loginTitle = "Bold" }) {
         try { await restore(); } catch (error) { if (error.name !== "AbortError") updateCore({ error: error.message, sessionStatus: "anonymous" }); }
     }
     const openMfaManagement = useCallback(() => { setMfaDialogOpen(true); setMfaManageError(""); }, []);
+    useEffect(() => {
+        if (!mfaDialogOpen) return;
+        let live = true;
+        setDevices([]);
+        coreApi.mfaDevices().then(result => { if (live) setDevices(result.devices); })
+            .catch(error => { if (live) setMfaManageError(error.message); });
+        return () => { live = false; };
+    }, [mfaDialogOpen]);
+    async function removeDevice(event) {
+        event.preventDefault();
+        const formElement = event.currentTarget;
+        const form = new FormData(formElement);
+        setMfaManageBusy(true); setMfaManageError("");
+        try {
+            await coreApi.stepUpMfa(form.get("code"));
+            const result = await coreApi.removeMfaDevice(form.get("method_id"), form.get("current_password"));
+            setDevices(result.devices); formElement.reset();
+        } catch (error) { setMfaManageError(error.message); }
+        finally { setMfaManageBusy(false); }
+    }
     function closeMfaManagement() {
         if (mfaManageBusy) return;
         setMfaDialogOpen(false); setMfaManageSetup(null); setMfaManageCodes([]); setMfaManageError("");
@@ -445,7 +466,11 @@ export function CoreProvider({ children, mockIdentity, loginTitle = "Bold" }) {
         const formElement = event.currentTarget;
         const form = new FormData(formElement);
         setMfaManageBusy(true); setMfaManageError("");
-        try { setMfaManageSetup(await coreApi.setupTotp("Aplicación autenticadora", form.get("current_password"))); formElement.reset(); }
+        try {
+            if (mfaEnabled) await coreApi.stepUpMfa(form.get("code"));
+            setMfaManageSetup(await coreApi.setupTotp(form.get("label"), form.get("current_password")));
+            formElement.reset();
+        }
         catch (error) { setMfaManageError(error.message); }
         finally { setMfaManageBusy(false); }
     }
@@ -454,7 +479,7 @@ export function CoreProvider({ children, mockIdentity, loginTitle = "Bold" }) {
         try {
             const form = new FormData(event.currentTarget);
             const result = await coreApi.confirmTotp(mfaManageSetup.method_id, form.get("code"), form.get("current_password"));
-            setMfaEnabled(true); setMfaManageSetup(null); setMfaManageCodes(result.recovery_codes);
+            setMfaEnabled(true); setMfaManageSetup(null); setMfaManageCodes(result.recovery_codes); setDevices(result.devices || []);
             setMfaAssuranceRevision(current => current + 1);
         } catch (error) { setMfaManageError(error.message); }
         finally { setMfaManageBusy(false); }
@@ -490,7 +515,7 @@ export function CoreProvider({ children, mockIdentity, loginTitle = "Bold" }) {
     const slackUnread=chatAllowed && unreadChannels.assignmentId===state.activeAssignment?.id ? unreadChannels : {total:0,byChannel:{},ready:false};
     const value = { ...state, ...http.getSession(), updateProfile, notifications, reports:{watch:subscribeReports}, slack:{unread:slackUnread}, messaging: {connection: messagingConnection, markDelivered, markRead, unread}, sessionEntrance: enteredFromLogin.current, finishSessionEntrance, setActiveAssignment, refreshDirectory, logout, websocketTicket: coreApi.websocketTicket, mfa: { enabled: mfaEnabled, open: openMfaManagement, assuranceRevision: mfaAssuranceRevision }, permissions: { can } };
     return <CoreContext.Provider value={value}><>{children}<MfaManagementDialog
-        open={mfaDialogOpen} enabled={mfaEnabled} busy={mfaManageBusy} error={mfaManageError} setup={mfaManageSetup} recoveryCodes={mfaManageCodes}
+        open={mfaDialogOpen} devices={devices} onRemove={removeDevice} enabled={mfaEnabled} busy={mfaManageBusy} error={mfaManageError} setup={mfaManageSetup} recoveryCodes={mfaManageCodes}
         onClose={closeMfaManagement} onStart={startManagedMfa} onConfirm={confirmManagedMfa} onDisable={disableManagedMfa} onTest={logout}
     /></></CoreContext.Provider>;
 }

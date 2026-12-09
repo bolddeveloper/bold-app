@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {assistantReleaseNotes,reportsReleaseNotes,supportIntegrationReleaseNotes,pendingSupportReleaseNotes,pendingMcpReleaseNotes,pendingPilotReleaseNotes,multitaskingReleaseNotes,releaseNotes,messagingReleaseNotes,getReleaseNotes} from "./release_notes.js";
+test("Credenciales solo aparece en Novedades con la habilitación específica del gestor", () => {
+    const id = "2026-12-09-credenciales-it";
+    assert.equal(getReleaseNotes({vault_enabled:true})[0].id, id);
+    assert.ok(!getReleaseNotes({assistant_enabled:true,reports_enabled:true}).some(note => note.id === id));
+    assert.ok(!releaseNotes.some(note => note.id === id));
+});
 
 test("soportebold y MCP se publican juntos tras verificar producción, conservando límites y permisos",()=>{
     const [note]=supportIntegrationReleaseNotes;

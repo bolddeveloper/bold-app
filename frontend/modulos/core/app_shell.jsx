@@ -395,6 +395,7 @@ export function TopBar(props) {
             </div>}
             </div>
             <div className="top_bar_actions">
+                {props.navigation_items?.some(item => item.id === "vault") && <button className="theme_toggle_button" type="button" title="Credenciales" aria-label="Abrir gestor de credenciales" aria-pressed={props.active_module === "vault"} onClick={() => props.set_active_module("vault")}><span className="theme_toggle_icon">{render_icon(key_round_icon, 18)}</span></button>}
                 {!compact && <><button className="theme_toggle_button tour_help_button" data-tour="help" type="button" aria-label="Abrir tutorial de este módulo" title={["permissions", "administration"].includes(props.active_module) ? "Este módulo tendrá una guía en video" : "Tutorial de esta vista"} disabled={["permissions", "administration"].includes(props.active_module)} onClick={() => globalThis.dispatchEvent?.(new CustomEvent("bold:onboarding:start"))}>
                     <span className="theme_toggle_icon">{render_icon(circle_help_icon, 18)}</span>
                 </button>

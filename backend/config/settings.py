@@ -84,6 +84,7 @@ INSTALLED_APPS = [
     "boldApp.sugerencias",
     "boldApp.mensajeria",
     "boldApp.marcas",
+    "boldApp.boveda",
     "boldApp.calendario",
     "boldApp.hojas",
     "boldApp.mcp",
@@ -407,4 +408,6 @@ BOLD_ASSISTANT_ENABLED = os.environ.get('BOLD_ASSISTANT_ENABLED', 'false').lower
 BOLD_ASSISTANT_PILOT_UNIT_IDS = tuple(value.strip().lower() for value in os.environ.get('BOLD_ASSISTANT_PILOT_UNIT_IDS', '').split(',') if value.strip())
 
 REPORTS_PILOT_ENABLED = os.environ.get('REPORTS_PILOT_ENABLED', 'false').lower() == 'true'
+VAULT_IT_UNIT_ID = os.environ.get("VAULT_IT_UNIT_ID", "").strip().lower()
+VAULT_KEYS = tuple(key.strip() for key in os.environ.get("BOLD_VAULT_KEYS", "").split(",") if key.strip())
 REPORTS_PILOT_UNIT_IDS = tuple(value.strip().lower() for value in os.environ.get('REPORTS_PILOT_UNIT_IDS', '').split(',') if value.strip())

@@ -171,7 +171,12 @@ services:
     <<: [*backend-image, *backend-security]
     restart: unless-stopped
     init: true
-    environment: *backend-environment
+    env_file:
+      - path: "${BOLD_VAULT_ENV_FILE:-/etc/bold-app/vault.env}"
+        required: false
+    environment:
+      <<: *backend-environment
+      VAULT_IT_UNIT_ID: "${VAULT_IT_UNIT_ID:-}"
     command:
       - sh
       - -c

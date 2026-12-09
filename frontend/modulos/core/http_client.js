@@ -84,7 +84,7 @@ export function createHttpClient({ baseUrl = api_base_url, fetchImpl = (...args)
             throw error;
         }
         endpointPauses.delete(url.pathname);
-        return resolveImageUrls(data, baseUrl, assignmentId);
+        return url.pathname.startsWith("/api/v2/vault/") ? data : resolveImageUrls(data, baseUrl, assignmentId);
     }
     async function listPage(resource, params = {}, { next = null, ...options } = {}) {
         if (!/^[a-z][a-z0-9-]*$/.test(resource)) throw new Error("Recurso de API no permitido.");

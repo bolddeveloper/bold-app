@@ -619,13 +619,29 @@ export const messagingReleaseNotes = [
 
 export function getReleaseNotes(assignment) {
     return [
+        ...(assignment?.vault_enabled === true ? [vaultNote] : []),
         ...(assignment?.assistant_enabled===true?assistantReleaseNotes:[]),
         ...(assignment?.reports_enabled===true?[reportsReleaseNotes[0]]:[]),
         ...releaseNotes,
     ].sort((a,b)=>b.date.localeCompare(a.date));
 }
 
+const vaultNote = {
+    id: "2026-12-09-credenciales-it", date: "2026-12-09", category: "Nueva función", icon: "update",
+    title: "Credenciales de clientes para IT",
+    summary: "Guarda y consulta los accesos de cada empresa desde el botón de llave en la barra superior.",
+    sections: [
+        {title: "Organiza los accesos", items: ["Selecciona la empresa y el tipo de servicio. Puedes añadir campos propios para cada plataforma y actualizar la ficha cuando cambie una contraseña."]},
+        {title: "Acceso temporal", items: ["Confirma tu contraseña de BOLD o un código del autenticador. Puedes bloquear el gestor en cualquier momento. Al ocultar la pestaña o vencer los cinco minutos se cierra la ficha."]},
+    ],
+};
+
 export const releaseNotes = [
+    {
+        id: "2026-12-09-tres-autenticadores", date: "2026-12-09", category: "Seguridad", icon: "profile",
+        title: "Hasta tres autenticadores por cuenta", summary: "Añade un teléfono o un dispositivo de respaldo desde la configuración MFA de tu perfil.",
+        sections: [{title: "Gestionar dispositivos", items: ["Ponle un nombre a cada dispositivo, escanea su QR y confirma el código de seis dígitos. Cualquiera de los tres puede verificar tu identidad.", "Puedes retirar un dispositivo individual. Al añadir otro, tus códigos de recuperación existentes siguen vigentes."]}],
+    },
     {
         id:"2026-11-13-slack-entry-recovery",date:"2026-11-13",category:"Correcciones",icon:"update",
         title:"Slack recupera la vista y reúne los ajustes de canal",

@@ -55,6 +55,11 @@ class TOTPConfirmSerializer(serializers.Serializer):
     current_password = serializers.CharField(trim_whitespace=False, max_length=1024)
 
 
+class DeviceRemovalSerializer(serializers.Serializer):
+    method_id = serializers.UUIDField()
+    current_password = serializers.CharField(trim_whitespace=False, max_length=1024)
+
+
 class MFADisableSerializer(serializers.Serializer):
     current_password = serializers.CharField(trim_whitespace=False, max_length=1024)
     code = serializers.CharField(max_length=40)

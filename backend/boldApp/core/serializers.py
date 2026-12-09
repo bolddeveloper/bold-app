@@ -74,6 +74,7 @@ class PositionAssignmentSerializer(serializers.ModelSerializer):
 
 
 class AssignmentDirectorySerializer(serializers.ModelSerializer):
+    vault_enabled = serializers.SerializerMethodField()
     reports_enabled = serializers.SerializerMethodField()
     assistant_enabled = serializers.SerializerMethodField()
     chat_enabled = serializers.SerializerMethodField()
@@ -91,13 +92,17 @@ class AssignmentDirectorySerializer(serializers.ModelSerializer):
     class Meta:
         model = PositionAssignment
         fields = [
-            "id", "employee", "employee_name", "employee_email", "avatar_url", "unit", "unit_name",
+            "id", "employee", "employee_name", "employee_email", "avatar_url", "unit", "unit_name", "vault_enabled",
             "job_role", "job_role_title", "account_is_superuser", "administration_enabled", "permissions_enabled", "chat_enabled", "assistant_enabled", "reports_enabled",
         ]
 
     def get_chat_enabled(self, assignment):
         from boldApp.mensajeria.access import assignment_can_chat
         return assignment_can_chat(assignment)
+
+    def get_vault_enabled(self, assignment):
+        from boldApp.boveda.security import enabled
+        return enabled(assignment)
 
     def get_assistant_enabled(self, assignment):
         from boldApp.asistente.access import pilot_enabled

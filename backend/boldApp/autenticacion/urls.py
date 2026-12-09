@@ -1,5 +1,6 @@
 from django.urls import path
 from .private_notes import PrivateNoteView
+from .views import MFADevicesView
 from .profile import ProfileView
 from .notification_settings import NotificationSettingsView
 from .presence import PresenceSettingsView, PresenceDirectoryView
@@ -17,6 +18,7 @@ urlpatterns = [
     path("profile/", ProfileView.as_view(), name="auth-profile"),
     path("private-note/", PrivateNoteView.as_view(), name="private-note"),
     path("session/", SessionView.as_view(), name="auth-session"),
+    path("mfa/devices/", MFADevicesView.as_view()),
     path("login/", LoginView.as_view(), name="auth-login"),
     path("mfa/verify/", MFALoginVerifyView.as_view(), name="auth-mfa-verify"),
     path("mfa/step-up/", MFAStepUpView.as_view(), name="auth-mfa-step-up"),

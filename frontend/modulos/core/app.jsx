@@ -23,6 +23,7 @@ import {sheetsCache} from "../hojas/sheets_cache.js";
 const MessagingModule = lazy(() => import("../mensajeria/messaging_module.jsx"));
 const ChannelModule = lazy(() => import("../mensajeria/channel_module.jsx"));
 const SheetsModule = lazy(() => import("../hojas/sheets_module.jsx"));
+const VaultModule = lazy(() => import("../boveda/vault_module.jsx"));
 
 class SlackErrorBoundary extends Component {
     state = { failed: false };
@@ -60,6 +61,7 @@ const mockIdentity = { directory: team_members, assignments: team_members, activ
 function ApplicationWorkspace() {
     const core = useCore();
     const canChat = core.activeAssignment?.chat_enabled === true;
+    const canVault = core.activeAssignment?.vault_enabled === true;
     const permissionContext = `${core.account?.id || "demo"}:${core.activeAssignment?.id || "demo"}`;
     const [sheetsPermission, setSheetsPermission] = useState(null);
     const canSheets = sheetsPermission?.context === permissionContext && sheetsPermission.allowed;
@@ -78,6 +80,7 @@ function ApplicationWorkspace() {
         ...(canChat ? [{id: "messaging", label: "Chat", icon: "messaging", group: "work", unread: hasChatAttention(core.messaging?.unread)}] : []),
         ...(canChat ? [{id: "slack", label: "Slack", icon: "slack", group: "work", unread:hasSlackAttention(core.slack?.unread,core.messaging?.unread)}] : []),
         ...(canSheets ? [{id: "sheets", label: "Sheets", icon: "sheets", group: "work"}] : []),
+        ...(canVault ? [{id: "vault", label: "Credenciales", icon: "permissions", group: "header"}] : []),
         ...(canManagePermissions ? [{ id: "permissions", label: "Permisos", icon: "permissions", group: "management" }] : []),
         ...(canAdminister ? [{ id: "administration", label: "Administración", icon: "administration", group: "management" }] : []),
     ];
@@ -90,6 +93,7 @@ function ApplicationWorkspace() {
         docs: <WorkspaceModule key="docs" mode="docs" />,
         drive: <WorkspaceModule key="drive" mode="drive" />,
         suggestions: <SuggestionsModule />,
+        ...(canVault ? {vault: <Suspense fallback={<p role="status">Abriendo credenciales…</p>}><VaultModule key={permissionContext} mfa={core.mfa?.enabled}/></Suspense>} : {}),
         ...(canSheets ? {sheets: <Suspense fallback={<p>Abriendo editor de Sheets…</p>}><SheetsModule/></Suspense>} : {}),
         ...(canManagePermissions ? { permissions: <PermissionsModule /> } : {}),
         ...(canAdminister ? { administration: <AdministrationModule /> } : {}),

@@ -1,0 +1,24 @@
+.bold-vault { padding: clamp(12px,3vw,28px); overflow:auto; min-width:0; height:100%; color:var(--text,inherit); }
+.bold-vault header,.bold-vault li,.bold-vault h1,.bold-vault h2,.bold-vault button,.vault-actions,.vault-filters { display:flex; align-items:center; gap:10px; }
+.bold-vault header,.bold-vault li { justify-content:space-between; }
+.bold-vault header,.vault-panel { max-width:56rem; }
+.bold-vault h1 { font-size:1.5rem; }
+.bold-vault h2 { font-size:1.1rem; margin:0; }
+.vault-panel { display:grid; gap:16px; border:1px solid var(--border,#8888); background:var(--surface,transparent); padding:clamp(14px,2vw,24px); }
+.bold-vault form.vault-panel { max-width:37rem; }
+.bold-vault label,.bold-vault fieldset,.vault-field,.vault-directory form { display:grid; gap:7px; min-width:0; }
+.bold-vault fieldset { border:0; margin:0; padding:0; gap:16px; }
+.bold-vault input,.bold-vault select,.bold-vault textarea,.bold-vault button,.vault-mask { min-height:44px; padding:8px 12px; font:inherit; color:inherit; border:1px solid var(--border,#8888); background:var(--surface,transparent); box-sizing:border-box; }
+.bold-vault input,.bold-vault select,.bold-vault textarea { width:100%; }
+.bold-vault select option { color:CanvasText; background:Canvas; }
+.bold-vault button { cursor:pointer; justify-content:center; width:fit-content; }
+.bold-vault button:disabled { cursor:default; opacity:.55; }
+.bold-vault .vault-primary { background:#ab242b; color:white; }
+.vault-actions,.vault-filters { flex-wrap:wrap; }
+.vault-filters label { flex:1 1 12rem; }
+.vault-field,.bold-vault li { border-top:1px solid var(--border,#8888); padding-block:12px; }
+.bold-vault ul { list-style:none; margin:0; padding:0; }
+.bold-vault li div { min-width:0; overflow-wrap:anywhere; }
+.bold-vault small { display:block; }
+.bold-vault textarea { resize:vertical; min-height:4em; }
+.bold-vault :focus-visible { outline:2px solid currentColor; outline-offset:2px; }

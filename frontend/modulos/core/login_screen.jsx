@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import {AuthenticatorSetup} from "./authenticator_setup.jsx";
 import { Eye, EyeOff, Moon, Sun } from "lucide-react";
 import { BoldSelect } from "./shared/bold_select.jsx";
 import {startupGreeting} from "./startup_greeting.js";
@@ -93,8 +94,7 @@ export function LoginScreen({ title, error, busy, account, assignments, active, 
                             <ul>{recoveryCodes.map(code => <li key={code}><code>{code}</code></li>)}</ul>
                             <button className="core_auth_submit" type="button" onClick={onFinishMfaEnrollment}>Ya guardé mis códigos</button>
                         </> : totpSetup ? <form key="required-mfa" className="core_auth_form" onSubmit={onConfirmMfaEnrollment}>
-                            <p>Agrega esta clave manualmente en tu aplicación autenticadora:</p>
-                            <code>{totpSetup.secret}</code>
+                            <AuthenticatorSetup setup={totpSetup}/>
                             <label htmlFor="core_auth_enrollment_code">Código de verificación</label>
                             <input id="core_auth_enrollment_code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required autoFocus disabled={busy} />
                             <label htmlFor="core_auth_enrollment_confirm_password">Contraseña actual</label>

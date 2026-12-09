@@ -10,7 +10,7 @@ from datetime import datetime, time as clock_time, timedelta
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 from django.core.cache import cache
 from django.core.mail import send_mail
@@ -168,6 +168,25 @@ def matching_totp_counter(secret, code):
         if hmac.compare_digest(totp_code(secret, counter * 30), clean):
             return counter
     return None
+
+
+@transaction.atomic
+def consume_step_up_totp(user, code):
+    """Verify and consume a counter once across interactive step-up flows."""
+    unreadable = False
+    methods = user.mfa_methods.select_for_update().filter(is_active=True, method_type=AuthMFAMethod.TYPE_TOTP)
+    for method in methods:
+        try:
+            counter = matching_totp_counter(decrypt_secret(method.secret_encrypted), code)
+        except InvalidToken:
+            unreadable = True
+            continue
+        if counter is not None and (method.last_totp_counter is None or counter > method.last_totp_counter):
+            method.last_totp_counter = counter
+            method.last_used_at = timezone.now()
+            method.save(update_fields=["last_totp_counter", "last_used_at"])
+            return True, False
+    return False, unreadable
 
 
 def provisioning_uri(user, secret):

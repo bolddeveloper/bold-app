@@ -66,6 +66,41 @@ class AuthenticationFlowTests(TestCase):
         outside = self.post("/api/v2/auth/login/", {"email": "ana@example.com", "password": self.password})
         self.assertEqual(outside.status_code, 400)
 
+    def test_three_distinct_devices_existing_codes_and_removal(self):
+        from unittest.mock import patch
+        from urllib.parse import parse_qs, urlsplit
+        self.login()
+        seeds = []
+        first_recovery = None
+        for index in range(3):
+            setup = self.post("/api/v2/auth/mfa/totp/setup/", {"current_password":self.password, "label":f"Equipo {index}"})
+            self.assertEqual(setup.status_code, 201)
+            secret = setup.data["secret"]
+            uri = urlsplit(setup.data["provisioning_uri"])
+            self.assertEqual((uri.scheme, uri.netloc), ("otpauth", "totp"))
+            self.assertEqual(parse_qs(uri.query)["secret"], [secret])
+            seeds.append(secret)
+            confirmation = self.post("/api/v2/auth/mfa/totp/confirm/", {"current_password":self.password,
+                "method_id":setup.data["method_id"], "code":totp_code(secret)})
+            self.assertEqual(confirmation.status_code, 200)
+            if index == 0:
+                first_recovery = confirmation.data["recovery_codes"]
+            else:
+                self.assertEqual(confirmation.data["recovery_codes"], [])
+        self.assertEqual(len(set(seeds)), 3)
+        self.assertEqual(len(first_recovery), 10)
+        self.assertEqual(self.post("/api/v2/auth/mfa/totp/setup/", {"current_password":self.password}).status_code, 409)
+        devices = self.client.get("/api/v2/auth/mfa/devices/").data["devices"]
+        self.assertEqual([d["label"] for d in devices], ["Equipo 0","Equipo 1","Equipo 2"])
+        future = time_module.time() + 60
+        with patch("boldApp.autenticacion.services.time.time", return_value=future):
+            for seed in seeds:
+                self.assertEqual(self.post("/api/v2/auth/mfa/step-up/", {"code":totp_code(seed, future)}).status_code, 200)
+        removal = self.post("/api/v2/auth/mfa/devices/", {"current_password":self.password, "method_id":devices[0]["id"]})
+        self.assertEqual(len(removal.data["devices"]), 2)
+        disabled = self.post("/api/v2/auth/mfa/disable/", {"current_password":self.password,"code":first_recovery[0]})
+        self.assertEqual(disabled.status_code, 200)
+
     def test_totp_enrollment_login_and_replay_protection(self):
         self.login()
         setup = self.post(
