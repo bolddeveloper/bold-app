@@ -5,7 +5,7 @@
     padding:clamp(14px,3vw,36px);color:var(--bold_text,#21232a);
 }
 .bold-vault * {box-sizing:border-box}
-.bold-vault>header,.bold-vault>.vault-panel,.bold-vault>[role] {max-width:60rem;margin-inline:auto}
+.bold-vault>header,.bold-vault>.vault-body,.bold-vault>[role] {max-width:60rem;margin-inline:auto}
 .bold-vault>header,.bold-vault li,.bold-vault h1,.bold-vault h2,.bold-vault button,.vault-actions,.vault-filters,.vault-request form {display:flex;align-items:center;gap:9px}
 .bold-vault>header,.bold-vault li {justify-content:space-between}
 .bold-vault>header {margin-bottom:18px;flex-wrap:wrap}
@@ -76,6 +76,30 @@
 .bold-vault button:disabled {cursor:default;opacity:.55}
 .bold-vault .vault-primary {background:var(--vault-accent);border-color:transparent;color:white}
 .vault-actions,.vault-filters,.vault-request,.vault-request form {flex-wrap:wrap}
+.bold-vault [hidden] {display:none!important}
+.bold-vault .vault-switches,.bold-vault .vault-toggle,.bold-vault .vault-switches label {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.bold-vault .vault-switches,.bold-vault .vault-trust-form fieldset {min-width:0;border:1px solid var(--vault-line);border-radius:12px;padding:10px}
+.bold-vault .vault-switches input,.bold-vault .vault-toggle input {width:18px;min-height:18px;height:18px;accent-color:var(--vault-accent)}
+.bold-vault .vault-switches button[aria-pressed=true] {border-color:var(--vault-accent);background:color-mix(in srgb,var(--vault-accent) 12%,var(--bold_surface,#fff));font-weight:700}
+.bold-vault .vault-switches label {min-height:44px;cursor:pointer}
+.bold-vault .vault-switches input[role=switch] {
+    appearance:none;position:relative;cursor:pointer;width:36px;height:22px;min-height:22px;padding:0;
+    border:1px solid var(--vault-line);border-radius:20px;background:var(--bold_muted,#666e79);
+}
+.bold-vault .vault-switches input[role=switch]::before {
+    content:"";display:block;width:14px;height:14px;margin:3px;background:white;border-radius:50%;transition:transform .16s ease;
+}
+.bold-vault .vault-switches input[role=switch]:checked {background:var(--vault-accent)}
+.bold-vault .vault-switches input[role=switch]:checked::before {transform:translateX(14px)}
+@media(forced-colors:active) {
+    .bold-vault .vault-switches input[role=switch] {appearance:auto}
+    .bold-vault .vault-switches input[role=switch]::before {display:none}
+}
+.bold-vault .vault-request {display:flex;align-items:center;gap:12px}
+.bold-vault .vault-request>div:first-child {flex:1 1 12rem}
+.bold-vault .vault-request small {display:block}
+.bold-vault .vault-trust-form fieldset {display:grid;gap:10px}
+.bold-vault details>summary {cursor:pointer;padding-block:8px}
 .vault-filters label {flex:1 1 12rem}
 .vault-field,.bold-vault li,.vault-filters,.vault-directory form {
     border:1px solid var(--vault-line);border-radius:15px;background:var(--bold_surface_soft,#f4f5f7);padding:14px;

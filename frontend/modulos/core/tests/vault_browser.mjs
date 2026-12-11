@@ -19,7 +19,7 @@ try {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     const companies = [{id:"alpha",name:"Empresa Alfa"},{id:"beta",name:"Empresa Beta"},{id:"gamma",name:"Empresa Gamma"}];
-    const catalog = {companies:[],kinds:{hosting:"Hosting",shopify:"Shopify"},entries:[]};
+    const catalog = {permissions:{can_edit:true,can_create:true,can_delete:false},manage_companies:false,companies:[],kinds:{hosting:"Hosting",shopify:"Shopify"},entries:[]};
     let fields, ticketState = "locked", approvals = 0, catalogReads = 0;
     const value = " credencial ficticia /api/v2/media/images/00000000-0000-4000-8000-000000000000/ ";
     await page.route("**/*", async route => {
@@ -30,10 +30,21 @@ try {
         let result;
         switch (pathname.slice("/api/v2/vault/".length)) {
             case "access/":
-                if (route.request().method() === "POST") ticketState="pending";
-                result={state:ticketState, request_id:"fixture-ticket", reader:true, can_approve:true, company_options:companies,
+                if (route.request().method() === "POST") {
+                    assert.equal(body.can_create,false);
+                    assert.equal(body.can_edit,false);
+                    ticketState="pending";
+                }
+                result={state:ticketState, request_id:"fixture-ticket", reader:true, can_approve:true, company_options:companies, candidates:[{id:"it",full_name:"Persona de prueba"}], managed:[],
                     pending:ticketState === "pending" ? [{id:"fixture-ticket",name:"Empleado ficticio",unit:"IT"}] : []}; break;
+            case "access/trust/":
+                assert.equal(body.employee,"it"); assert.equal(body.all_companies,true); assert.equal(body.can_edit,true); assert.equal(body.can_create,false);
+                result={state:"locked",reader:true,can_approve:true,pending:[],company_options:companies,managed:[{...body,id:1,name:"Persona de prueba"}]};
+                break;
             case "access/fixture-ticket/approve/":
+                assert.equal(body.can_create, approvals === 1);
+                assert.equal(body.can_edit, approvals === 1);
+                catalog.permissions = {can_create:body.can_create,can_edit:body.can_edit,can_delete:false};
                 assert.deepEqual(body.companies,["alpha","gamma"]);
                 catalog.companies=companies.filter(company => body.companies.includes(company.id));
                 assert.equal(body.code,"123456"); ticketState="approved"; approvals++;
@@ -41,7 +52,7 @@ try {
             case "unlock/":
                 assert.equal(body.request_id, "fixture-ticket"); assert.equal(ticketState,"approved");
                 result = {grant:"fixture",server_time:new Date().toISOString(),expires_at:new Date(Date.now()+600000).toISOString()}; break;
-            case "catalog/": assert.equal(approvals,1); catalogReads++; result=catalog; break;
+            case "catalog/": assert.ok(approvals > 0); catalogReads++; result=catalog; break;
             case "companies/":
                 return route.fulfill({status:204});
             case "entries/":
@@ -56,9 +67,25 @@ try {
     });
     await page.goto(origin + "/tests/fixtures/vault-preview.html", {waitUntil:"commit", timeout:60000});
     assert.equal(await page.getByLabel("Contraseña de BOLD", {exact:true}).count(),0);
+    await page.getByRole("button",{name:"Designar empleado"}).click();
+    await page.getByLabel("Empleado de IT").selectOption("it");
+    await page.getByLabel("Todas las empresas actuales y futuras").check();
+    await page.getByRole("switch",{name:"Editar",exact:true}).check();
+    await page.getByLabel("Código de tu autenticador").fill("123456");
+    await page.getByRole("button",{name:"Guardar designación"}).click();
+    await page.getByText("1 de 3 designaciones").waitFor();
+    await page.getByText("Empresas y permisos que solicito", {exact:false}).click();
+    const readOnly = page.getByRole("button", {name:"Solo lectura", exact:true});
+    assert.equal(await readOnly.getAttribute("aria-pressed"),"true");
+    await page.getByRole("switch", {name:"Crear", exact:true}).check();
+    await readOnly.click();
     await page.getByRole("button", {name:"Solicitar acceso"}).click();
+    await page.getByText("Solicita solo lectura", {exact:true}).waitFor();
     await page.getByRole("button", {name:"Revisar solicitud"}).click();
     assert.equal(await page.getByRole("button",{name:"Autorizar 10 min"}).isDisabled(), true);
+    await page.getByRole("switch",{name:"Editar",exact:true}).check();
+    await readOnly.click();
+    assert.equal(await page.getByRole("switch",{name:"Editar",exact:true}).isChecked(),false);
     await page.getByRole("checkbox",{name:"Empresa Alfa"}).check();
     await page.getByLabel("Buscar empresa").fill("Gamma");
     await page.getByRole("checkbox",{name:"Empresa Gamma"}).focus();
@@ -71,9 +98,18 @@ try {
     const scopeFilter = page.getByRole("combobox",{name:"Empresa",exact:true});
     assert.deepEqual(await scopeFilter.locator("option").allTextContents(),["Empresas autorizadas","Empresa Alfa","Empresa Gamma"]);
     assert.equal(await scopeFilter.evaluate(el=>parseFloat(getComputedStyle(el).borderRadius) >= 10),true);
-    await page.getByRole("button", {name:"Añadir empresa"}).click();
-    await page.getByLabel("Nombre de la empresa").fill("Empresa ficticia");
-    await page.getByRole("button",{name:"Guardar empresa"}).click();
+    assert.equal(await page.getByRole("button", {name:"Añadir empresa"}).count(),0);
+    assert.equal(await page.getByRole("button",{name:"Nueva credencial"}).count(),0);
+    await page.getByRole("button",{name:"Bloquear",exact:true}).click();
+    await page.getByRole("button",{name:"Solicitar acceso"}).click();
+    await page.getByRole("button",{name:"Revisar solicitud"}).click();
+    await page.getByRole("checkbox",{name:"Empresa Alfa"}).check();
+    await page.getByRole("checkbox",{name:"Empresa Gamma"}).check();
+    await page.getByRole("switch",{name:"Editar",exact:true}).check();
+    await page.getByRole("switch",{name:"Crear",exact:true}).check();
+    await page.getByLabel("Código de tu autenticador").fill("123456");
+    await page.getByRole("button",{name:"Autorizar 10 min"}).click();
+    await page.getByRole("button",{name:"Abrir gestor"}).click();
     await page.getByRole("button",{name:"Nueva credencial"}).click();
     await page.getByLabel("Nombre del servicio").fill("Tienda de prueba");
     await page.getByRole("combobox",{name:/^Tipo/}).selectOption("shopify");
@@ -89,6 +125,17 @@ try {
     await page.evaluate(()=>document.documentElement.classList.add("theme_dark"));
     await page.getByRole("button",{name:"Mostrar y editar"}).nth(1).click();
     assert.equal(await page.getByLabel("Valor de Contraseña").inputValue(),value);
+    await page.evaluate(()=>{
+        Object.defineProperty(document,"hidden",{configurable:true,value:true});
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.getByText("Verificando autorización…").waitFor();
+    await page.evaluate(()=>{
+        delete document.hidden;
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.getByRole("heading",{name:"Ficha de acceso"}).waitFor();
+    assert.equal(await page.locator("textarea").count(),0);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
     await page.setViewportSize({width:1280,height:800});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);

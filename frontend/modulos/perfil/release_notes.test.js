@@ -3,9 +3,9 @@ import test from "node:test";
 import {assistantReleaseNotes,reportsReleaseNotes,supportIntegrationReleaseNotes,pendingSupportReleaseNotes,pendingMcpReleaseNotes,pendingPilotReleaseNotes,multitaskingReleaseNotes,releaseNotes,messagingReleaseNotes,getReleaseNotes} from "./release_notes.js";
 test("Credenciales solo aparece en Novedades con la habilitación específica del gestor", () => {
     const id = "2026-12-09-credenciales-it";
-    assert.equal(getReleaseNotes({vault_enabled:true})[0].id, "2026-12-09-credenciales-empresas");
+    assert.equal(getReleaseNotes({vault_enabled:true})[0].id, "2026-12-11-credenciales-confianza");
     assert.ok(getReleaseNotes({vault_enabled:true}).some(note => note.id === id));
-    assert.equal(getReleaseNotes({vault_approval_only:true})[0].id, "2026-12-09-credenciales-empresas");
+    assert.equal(getReleaseNotes({vault_approval_only:true})[0].id, "2026-12-11-credenciales-confianza");
     assert.ok(!getReleaseNotes({assistant_enabled:true,reports_enabled:true}).some(note => note.id === id));
     assert.ok(!releaseNotes.some(note => note.id === id));
 });

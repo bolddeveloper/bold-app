@@ -619,13 +619,22 @@ export const messagingReleaseNotes = [
 
 export function getReleaseNotes(assignment) {
     return [
-        ...(assignment?.vault_enabled || assignment?.vault_approval_only ? [vaultCompaniesNote, vaultAccessNote] : []),
+        ...(assignment?.vault_enabled || assignment?.vault_approval_only ? [vaultTrustNote, vaultCompaniesNote, vaultAccessNote] : []),
         ...(assignment?.vault_enabled === true ? [vaultNote] : []),
         ...(assignment?.assistant_enabled===true?assistantReleaseNotes:[]),
         ...(assignment?.reports_enabled===true?[reportsReleaseNotes[0]]:[]),
         ...releaseNotes,
     ].sort((a,b)=>b.date.localeCompare(a.date));
 }
+
+const vaultTrustNote = {
+    id:"2026-12-11-credenciales-confianza", date:"2026-12-11", category:"Seguridad", icon:"update",
+    title:"Accesos de confianza y solicitudes por empresa",
+    summary:"Soporte y la jefatura de IT pueden designar tres personas de confianza cada uno y ajustar los permisos de cada solicitud.",
+    sections:[{title:"Solicitudes",items:["Selecciona empresas o deja que las elija el aprobador. Solo lectura es la opción inicial. Puedes pedir edición o creación y el aprobador puede conceder únicamente lectura. Una empresa nueva incluida al aprobar aparece seleccionada al abrir el gestor."]},
+        {title:"Confianza",items:["Cada aprobador administra sus designaciones con MFA. Puede elegir empresas concretas o todas las actuales y futuras. Solo soporte y la jefatura de IT pueden eliminar fichas dentro de un acceso autorizado."]},
+        {title:"Al volver a la pestaña",items:["El gestor comprueba que el acceso siga vigente y vuelve a ocultar los valores revelados. La ventana de diez minutos sigue contando."]}],
+};
 
 const vaultCompaniesNote = {
     id:"2026-12-09-credenciales-empresas", date:"2026-12-09", category:"Seguridad", icon:"update",

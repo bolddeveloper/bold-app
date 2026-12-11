@@ -31,7 +31,33 @@ class Credential(UUIDPrimaryKeyModel):
         ordering = ["company__name", "label", "pk"]
 
 
-class VaultGrant(models.Model):
+class VaultPermissions(models.Model):
+    can_edit = models.BooleanField(default=False)
+    can_create = models.BooleanField(default=False)
+
+    class Meta:
+        abstract = True
+
+    def permissions(self):
+        return {name: getattr(self, name) for name in ("can_edit", "can_create")}
+
+
+class VaultTrust(VaultPermissions):
+    employee = models.ForeignKey("boldApp_core.Employee", on_delete=models.CASCADE)
+    granted_by = models.ForeignKey("boldApp_core.PositionAssignment", on_delete=models.CASCADE)
+    companies = models.ManyToManyField(Company)
+    all_companies = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["employee", "granted_by"], name="vault_trust_employee_approver")]
+
+
+class VaultGrant(VaultPermissions):
+    trust = models.ForeignKey(VaultTrust, null=True, on_delete=models.CASCADE)
+    requested_companies = models.ManyToManyField(Company, related_name="+")
+    requested_permissions = models.JSONField(default=dict)
+    rejected = models.BooleanField(default=False)
+    new_company = models.ForeignKey(Company, null=True, on_delete=models.SET_NULL, related_name="+")
     session = models.OneToOneField("boldApp_autenticacion.AuthSession", on_delete=models.CASCADE)
     assignment = models.ForeignKey("boldApp_core.PositionAssignment", on_delete=models.CASCADE)
     request_id = models.UUIDField(null=True, unique=True)

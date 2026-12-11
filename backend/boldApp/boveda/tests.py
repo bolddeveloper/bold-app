@@ -73,12 +73,12 @@ class VaultTests(TestCase):
         self.assertEqual(response.status_code, 200)
         return response.json()["grant"]
 
-    def approve(self, ticket, code=None, client=None, companies=None, new_company=""):
+    def approve(self, ticket, code=None, client=None, companies=None, new_company="", **permissions):
         if code is None:
             secret = generate_totp_secret()
             AuthMFAMethod.objects.create(user_account=self.boss, method_type="totp", is_active=True, secret_encrypted=encrypt_secret(secret))
             code = totp_code(secret)
-        return self.call(f"access/{ticket}/approve/", {"code":code, "companies":[str(self.company.pk)] if companies is None else companies, "new_company":new_company}, client or self.signer)
+        return self.call(f"access/{ticket}/approve/", {"can_edit":True, "can_create":True, **permissions, "code":code, "companies":[str(self.company.pk)] if companies is None else companies, "new_company":new_company}, client or self.signer)
 
     def entry(self, grant):
         company = str(self.company.pk)
@@ -109,7 +109,7 @@ class VaultTests(TestCase):
         audit = SystemAuditEvent.objects.filter(module_code="vault")
         self.assertTrue(audit.filter(event_type="vault.opened", actor_account=self.user, target_id=pk).exists())
         for record in audit:
-            self.assertLessEqual(set(record.metadata), {"requester_assignment", "company_ids"})
+            self.assertLessEqual(set(record.metadata), {"requester_assignment", "company_ids", "can_edit", "can_create"})
             self.assertEqual(record.changes, {})
 
     def test_explicit_scope_restricts_directory_and_every_credential_operation(self):
@@ -125,7 +125,7 @@ class VaultTests(TestCase):
         ticket = self.call("access/").json()["request_id"]
         # The applicant cannot add companies to their own request.
         MeetAuthorities.objects.update(it_head=None)
-        self.assertEqual(self.client.get(self.base+"access/").json()["company_options"], [])
+        self.assertTrue(all(set(row) == {"id", "name"} for row in self.client.get(self.base+"access/").json()["company_options"]))
         options = self.signer.get(self.base+"access/").json()["company_options"]
         self.assertEqual({row["name"] for row in options}, {"Reservada","Segunda","Empresa de prueba"})
         self.assertTrue(all(set(row) == {"id","name"} for row in options))
@@ -141,14 +141,14 @@ class VaultTests(TestCase):
         data.update(grant=token, revision=1)
         self.assertEqual(self.call("entries/", data).status_code, 404)
         for op in ("open","save","remove"):
-            self.assertEqual(self.call(f"entries/{hidden}/{op}/", data).status_code, 404)
+            self.assertEqual(self.call(f"entries/{hidden}/{op}/", data).status_code, 403 if op == "remove" else 404)
         visible, _ = self.entry(token)
         self.assertEqual(self.call(f"entries/{visible}/save/", data).status_code, 404)
         self.assertEqual(self.call(f"entries/{visible}/open/", {"grant":token}).json()["revision"], 1)
         data["company"] = str(second.pk)
         self.assertEqual(self.call(f"entries/{visible}/save/", data).status_code, 200)
         for name in (other.name, "Empresa nueva"):
-            self.assertEqual(self.call("companies/", {"grant":token,"name":name}).status_code, 204)
+            self.assertEqual(self.call("companies/", {"grant":token,"name":name}).status_code, 403)
         self.assertEqual({row["id"] for row in self.call("catalog/", {"grant":token}).json()["companies"]}, set(allowed))
 
     def test_first_company_and_grants_created_before_migration(self):
@@ -171,7 +171,7 @@ class VaultTests(TestCase):
         alternate, _ = self.browser(self.user, self.it)
         boss, _ = self.browser(self.boss, self.outside)
         self.assertEqual(self.call("catalog/", {"grant":token}, alternate).status_code, 403)
-        self.assertEqual(self.call("unlock/", {"method":"password","proof":self.password}, boss).status_code, 403)
+        self.assertEqual(self.call("unlock/", {"method":"password","proof":self.password}, boss).status_code, 400)
         boss.credentials(HTTP_X_ASSIGNMENT_ID=str(self.it.pk), HTTP_X_CSRFTOKEN="a"*32)
         self.assertEqual(self.call("catalog/", {"grant":token}, boss).status_code, 403)
         alternate.credentials(HTTP_X_ASSIGNMENT_ID=str(self.it.pk))
@@ -220,10 +220,31 @@ class VaultTests(TestCase):
         with patch("django.utils.timezone.now", return_value=start + timedelta(minutes=10)):
             self.assertEqual(self.call("catalog/", {"grant": grant}).status_code, 403)
 
-    def test_support_can_approve_only_and_meet_grants_do_not_unlock_vault(self):
+    def test_support_can_delete_in_approved_scope_and_read_only_employee_cannot(self):
+        token = self.unlock()
+        pk, data = self.entry(token)
+        user, ordinary = self.it_employee("Lector")
+        reader, _ = self.browser(user, ordinary)
+        ticket = self.call("access/", client=reader).json()["request_id"]
+        self.approve(ticket, can_create=False, can_edit=False)
+        limited = self.call("unlock/", {"request_id": ticket}, reader).json()["grant"]
+        self.assertEqual(self.call(f"entries/{pk}/open/", {"grant":limited}, reader).status_code,200)
+        self.assertEqual(self.call("entries/", {**data,"grant":limited}, reader).status_code,403)
+        for action in ("save", "remove"):
+            self.assertEqual(self.call(f"entries/{pk}/{action}/", {**data,"grant":limited,"revision":1},reader).status_code,403)
+        ticket = self.call("access/",client=self.signer).json()["request_id"]
+        self.assertEqual(self.approve(ticket, can_create=False, can_edit=False).status_code,200)
+        support_token = self.call("unlock/", {"request_id": ticket},self.signer).json()["grant"]
+        self.assertEqual(self.call(f"entries/{pk}/remove/", {"grant":support_token,"revision":1},self.signer).status_code,403)
+        ticket = self.call("access/",client=self.signer).json()["request_id"]
+        self.assertEqual(self.approve(ticket, can_create=False, can_edit=True).status_code,200)
+        support_token = self.call("unlock/", {"request_id":ticket},self.signer).json()["grant"]
+        self.assertEqual(self.call(f"entries/{pk}/remove/", {"grant":support_token,"revision":1},self.signer).status_code,204)
+
+    def test_support_needs_approval_and_meet_grants_do_not_unlock_vault(self):
         self.assertTrue(AssignmentDirectorySerializer(self.outside).data["vault_approval_only"])
-        self.assertFalse(self.signer.get(self.base+"access/").json()["reader"])
-        self.assertEqual(self.call("access/", client=self.signer).status_code, 403)
+        self.assertTrue(self.signer.get(self.base+"access/").json()["reader"])
+        self.assertEqual(self.call("access/", client=self.signer).json()["state"], "pending")
         ticket = self.call("access/").json()["request_id"]
         MeetAccess.objects.create(session=self.session, assignment=self.it, approved_by=self.outside,
                                   expires_at=timezone.now()+timedelta(minutes=9))
@@ -244,6 +265,75 @@ class VaultTests(TestCase):
         self.assertEqual(self.client.get(self.base+"access/").json()["pending"], [])
         self.assertEqual(self.client.delete(self.base+"access/").status_code, 204)
         self.assertEqual(self.approve(ticket).status_code, 404)
+
+    def manage_trust(self, employee, client=None, user=None, **options):
+        secret = generate_totp_secret()
+        AuthMFAMethod.objects.create(user_account=user or self.boss, method_type="totp", is_active=True,
+                                     secret_encrypted=encrypt_secret(secret))
+        return self.call("access/trust/", {"employee": str(employee.pk), "code": totp_code(secret), **options},
+                         client or self.signer)
+
+    def it_employee(self, name):
+        user, assignment = self.member(name)
+        assignment.position.unit = self.it.position.unit
+        assignment.position.save(update_fields=["unit"])
+        return user, assignment
+
+    @patch("boldApp.autenticacion.throttles.MFAEnrollmentThrottle.get_rate", return_value="100/min")
+    @patch("boldApp.autenticacion.throttles.MFAThrottle.get_rate", return_value="100/min")
+    def test_each_approver_has_three_slots_and_grants_do_not_combine(self, ip_rate, account_rate):
+        people = [self.it_employee("Persona " + str(i))[1] for i in range(4)]
+        company = [str(self.company.pk)]
+        for person in people[:3]:
+            self.assertEqual(self.manage_trust(person.employee, companies=company).status_code, 200)
+        self.assertEqual(self.manage_trust(people[3].employee, companies=company).status_code, 400)
+        self.assertEqual(self.manage_trust(self.outside.employee, companies=company).status_code, 400)
+        head = self.manage_trust(people[3].employee, self.client, self.user, companies=company)
+        self.assertEqual(head.status_code, 200)
+        head = self.manage_trust(people[0].employee, self.client, self.user, all_companies=True, can_create=True)
+        self.assertEqual(head.status_code, 200)
+        reader, _ = self.browser(people[0].employee.user_account, people[0])
+        grants = reader.get(self.base+"access/").json()["trusted"]
+        self.assertEqual(len(grants), 2)
+        selected = next(row for row in grants if not row["all_companies"])
+        other = Company.objects.create(name="Futura", normalized_name="futura")
+        def open_grant(policy):
+            return self.call("unlock/", {"trust_id":policy["id"]}, reader).json()["grant"]
+        token = open_grant(selected)
+        scoped = self.call("catalog/", {"grant":token}, reader).json()
+        self.assertEqual([c["id"] for c in scoped["companies"]], company)
+        self.assertFalse(any(scoped["permissions"].values()))
+        self.assertEqual(self.call("entries/", {"grant":token}, reader).status_code, 403)
+        token = open_grant(next(row for row in grants if row["all_companies"]))
+        data = {"grant":token, "company":str(other.pk), "kind":"hosting", "label":"Prueba",
+                "fields":[{"label":"Nombre","value":"Ficticio"}]}
+        pk = self.call("entries/", data, reader).json()["id"]
+        self.assertEqual(self.call(f"entries/{pk}/save/", {**data,"revision":1}, reader).status_code, 403)
+        self.assertEqual(self.call(f"entries/{pk}/remove/", {**data,"revision":1}, reader).status_code, 403)
+        self.assertEqual(self.manage_trust(people[0].employee, self.client, self.user, revoke=True).status_code, 200)
+        self.assertEqual(self.call("catalog/", {"grant":token}, reader).status_code, 403)
+        self.assertEqual(len(reader.get(self.base+"access/").json()["trusted"]), 1)
+        self.assertEqual(self.call("access/trust/", {"employee":str(people[1].employee_id)},reader).status_code,403)
+
+    def test_request_rejection_reapply_and_approved_flags(self):
+        user, ordinary = self.it_employee("Solicitante")
+        reader, _ = self.browser(user, ordinary)
+        response = self.call("access/", {"companies":[str(self.company.pk)],"can_edit":True,"can_create":True}, reader)
+        ticket = response.json()["request_id"]
+        pending = self.signer.get(self.base+"access/").json()["pending"][0]
+        self.assertEqual(pending["companies"], [str(self.company.pk)])
+        self.assertTrue(pending["can_edit"])
+        self.assertEqual(self.call(f"access/{ticket}/reject/", client=reader).status_code,403)
+        self.assertEqual(self.call(f"access/{ticket}/reject/", client=self.signer).status_code,200)
+        self.assertEqual(reader.get(self.base+"access/").json()["state"],"rejected")
+        self.assertEqual(self.call("unlock/", {"request_id":ticket}, reader).status_code,403)
+        ticket = self.call("access/", client=reader).json()["request_id"]
+        self.assertEqual(self.approve(ticket, companies=[], new_company="Acceso nuevo",can_edit=False).status_code,200)
+        token = self.call("unlock/", {"request_id":ticket}, reader).json()["grant"]
+        catalog = self.call("catalog/", {"grant":token}, reader).json()
+        self.assertEqual(catalog["new_company"], catalog["companies"][0]["id"])
+        self.assertEqual(catalog["permissions"], {"can_create":True,"can_edit":False,"can_delete":False})
+        self.assertEqual(self.call("access/trust/", {"code":"000000"}, self.signer).status_code,400)
 
     def test_cipher_binding_wrong_key_rotation_and_disabled_default(self):
         token = self.unlock()
