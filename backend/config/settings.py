@@ -301,6 +301,8 @@ HUBSPOT_INBOUND = {
     key: os.environ.get('HUBSPOT_INBOUND_' + key.upper(), '').strip()
     for key in ('portal', 'account', 'channel', 'unit', 'token', 'start')
 }
+# Separate opt-in. It must never enable the scheduler or broaden a metadata-only install.
+HUBSPOT_INBOUND_CONTACTS = os.environ.get('HUBSPOT_INBOUND_CONTACTS') == '1'
 
 CELERY_BEAT_SCHEDULE = {
     "sync-meet-history": {"task": "boldApp.workspace.tasks.schedule_meet_sync", "schedule": 60.0},

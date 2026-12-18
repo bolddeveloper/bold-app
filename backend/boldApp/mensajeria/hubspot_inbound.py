@@ -1,4 +1,4 @@
-"""Read chat metadata from HubSpot. No visitor messages, contacts or public ingress."""
+"""Read chat metadata and, only when enabled, selected CRM fields. No chat transcripts."""
 from datetime import timedelta
 import hashlib
 import logging
@@ -18,6 +18,7 @@ from .channel_access import ChannelPolicy
 from .channel_events import publish_channel
 from .channel_models import ChannelMessage, DepartmentChannel
 from .channel_notifications import notify_channel_message
+from .inbound_details import contact_lines, read_contacts
 
 log = logging.getLogger(__name__)
 API = 'https://api.hubapi.com/conversations/v3/conversations'
@@ -121,7 +122,17 @@ def incoming(threads, config, inbox, start, now):
                 and str(thread.get('originalChannelId')) == WEB_CHAT
                 and str(thread.get('originalChannelAccountId')) == config['account']
                 and not thread.get('spam') and not thread.get('archived')):
-            yield created, str(thread['id'])
+            yield created, str(thread['id']), str(thread.get('associatedContactId')), received
+
+
+def receipt_id(portal, thread):
+    return uuid.uuid5(BOT, f'{portal}:{thread}')
+
+
+def notice_body(portal, inbox, thread, created, details=()):
+    link = f'https://app.hubspot.com/live-messages/{portal}/inbox/{inbox}/thread/{thread}'
+    return '\n'.join([f'Nuevo chat de ventas · {created.astimezone(GT):%d/%m/%Y %H:%M} (Guatemala)',
+                     f'BOLD | Asistente de ventas · Conversación #{thread}', *details, link])
 
 
 @transaction.atomic
@@ -130,7 +141,7 @@ def deliver(config, inbox, events):
         return 0
     channel = destination(config, lock=True)
     portal = config['portal']
-    receipts = {uuid.uuid5(BOT, f'{portal}:{thread}'): (created, thread)
+    receipts = {receipt_id(portal, thread): (created, thread)
                 for created, thread in sorted(events, key=lambda item: (item[0], int(item[1])))}
     delivered = set(channel.messages.filter(author_assignment_id=BOT, client_id__in=receipts)
                     .values_list('client_id', flat=True))
@@ -139,9 +150,7 @@ def deliver(config, inbox, events):
         if receipt in delivered:
             continue
         bot = bot or identity(channel.unit)
-        link = f'https://app.hubspot.com/live-messages/{portal}/inbox/{inbox}/thread/{thread}'
-        body = (f'Nuevo chat de ventas · {created.astimezone(GT):%d/%m/%Y %H:%M} (Guatemala)\n'
-                f'BOLD | Asistente de ventas · Conversación #{thread}\n{link}')
+        body = notice_body(portal, inbox, thread, created)
         channel.activity_version += 1
         message = ChannelMessage.objects.create(
             channel=channel, author=bot.employee, author_assignment=bot, department_name='HubSpot',
@@ -153,6 +162,60 @@ def deliver(config, inbox, events):
         channel.save(update_fields=['activity_version', 'updated_at'])
         publish_channel(channel, 'message.created')
     return len(receipts) - len(delivered)
+
+
+@transaction.atomic
+def revise_notices(config, bodies):
+    # Recheck access after the HTTP round trip. No new activity, mentions or push notices.
+    channel = destination(config, lock=True)
+    changed = []
+    for message in channel.messages.select_for_update().filter(
+            author_assignment_id=BOT, automation_kind='hubspot_inbound',
+            parent_id=None, client_id__in=bodies):
+        body = bodies[message.client_id]
+        if message.body == body:
+            continue
+        message.body = body
+        message.payload_digest = hashlib.sha256(body.encode()).hexdigest()
+        message.version += 1
+        message.edited_at = timezone.now()
+        changed.append(message)
+    if changed:
+        ChannelMessage.objects.bulk_update(changed, ['body', 'payload_digest', 'version', 'edited_at'])
+        publish_channel(channel, 'message.updated')
+
+
+def refresh_details(config, inbox, events, now, cache, key):
+    if cache.get(key + ':crm_pause'):
+        return
+    # Only recent inbound activity. Never enrich old notices when replaying after a cache loss.
+    active = {}
+    for created, thread, contact, received in events:
+        if now - received <= timedelta(minutes=2):
+            active[thread] = (created, contact)
+    # Contact fields are shared between threads. Skip ambiguous parallel chats.
+    by_contact = {}
+    for thread, (_, contact) in active.items():
+        if numeric(contact):
+            by_contact[contact] = None if contact in by_contact else thread
+    ids = [contact for contact, thread in by_contact.items() if thread]
+    if not ids:
+        return
+    try:
+        contacts = read_contacts(config['token'], ids)
+    except (requests.RequestException, ValueError):
+        cache.set(key + ':crm_pause', 1, 300)
+        log.warning('Detalles de Inbound en pausa. Se mantienen los avisos básicos.')
+        return
+    bodies = {}
+    for contact, row in contacts.items():
+        thread = by_contact[contact]
+        created, _ = active[thread]
+        lines = contact_lines(row, created, now)
+        bodies[receipt_id(config['portal'], thread)] = notice_body(
+            config['portal'], inbox, thread, created, lines)
+    if bodies:
+        revise_notices(config, bodies)
 
 
 def sync(config):
@@ -187,8 +250,10 @@ def sync(config):
     else:
         checkpoint = since
     events = list(incoming(rows, config, inbox, start, now))
-    count = deliver(config, inbox, events)
+    count = deliver(config, inbox, [(created, thread) for created, thread, _, _ in events])
     cache.set(key + ':cursor', checkpoint, None)
+    if settings.HUBSPOT_INBOUND_CONTACTS:
+        refresh_details(config, inbox, events, now, cache, key)
     return count
 
 

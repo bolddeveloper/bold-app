@@ -8,9 +8,10 @@ from boldApp.notificaciones.models import Notification
 from . import test_channels as base
 from .channel_models import ChannelAccessRule, ChannelCategory, ChannelMessage, ChannelSubscription, DepartmentChannel
 from .hubspot_inbound import Unavailable, poll_inbound, sync
+from .inbound_details import PREFERENCE, SERVICE, URL
 
 
-@override_settings(MESSAGING_PILOT_ENABLED=False, MESSAGING_AUTOMATIONS_ENABLED=True)
+@override_settings(MESSAGING_PILOT_ENABLED=False, MESSAGING_AUTOMATIONS_ENABLED=True, HUBSPOT_INBOUND_CONTACTS=False)
 class InboundTests(TestCase):
     root = base.DepartmentChannelTests.root
     identity = base.DepartmentChannelTests.identity
@@ -122,3 +123,101 @@ class InboundTests(TestCase):
                            {'results': [self.thread(3), self.thread(1)]}]
         self.assertEqual(sync(self.config), 2)
         self.assertTrue(ChannelMessage.objects.earliest('sequence').body.endswith('/thread/1'))
+
+    def crm_row(self, fields, contact='123456'):
+        return {'id': contact, 'properties': fields, 'propertiesWithHistory': {
+            key: [{'value': value, 'timestamp': timezone.now().isoformat()}]
+            for key, value in fields.items()}}
+
+    @patch('boldApp.mensajeria.inbound_details.requests.post')
+    @patch('boldApp.mensajeria.hubspot_inbound.get_metadata')
+    def test_opt_in_required_for_contacts(self, get, post):
+        get.side_effect = [self.account, {'results': [self.thread(1)]}]
+        self.assertEqual(sync(self.config), 1)
+        post.assert_not_called()
+
+    @override_settings(HUBSPOT_INBOUND_CONTACTS=True)
+    @patch('boldApp.mensajeria.hubspot_inbound.publish_channel')
+    @patch('boldApp.mensajeria.inbound_details.requests.post')
+    @patch('boldApp.mensajeria.hubspot_inbound.get_metadata')
+    def test_one_notice_progresses_without_more_notifications(self, get, post, publish):
+        anonymous = {'results': [self.thread(1, associatedContactId=None)]}
+        identified = {'results': [self.thread(1)]}
+        get.side_effect = [self.account, anonymous, identified, identified, identified, identified]
+        self.assertEqual(sync(self.config), 1)
+        post.assert_not_called()
+        message = ChannelMessage.objects.get()
+        original = message.pk, message.created_at, message.sequence
+        notice = Notification.objects.get()
+        notice.is_read = True
+        notice.save(update_fields=['is_read'])
+        fields = {'firstname': 'Ana', 'company': 'Empresa Demo'}
+        project = {**fields, SERVICE: 'sistema_gtm;hubspot', PREFERENCE: 'whatsapp'}
+        post.return_value.status_code = 200
+        for step, data in enumerate([fields, project, project, {**project, SERVICE: 'ecommerce'}]):
+            post.return_value.json.return_value = {'results': [self.crm_row(data)]}
+            self.assertEqual(sync(self.config), 0)
+            current = ChannelMessage.objects.get()
+            self.assertEqual((current.pk, current.created_at, current.sequence), original)
+            self.assertEqual(current.version, [2, 3, 3, 4][step])
+            self.assertIn('Nombre · Ana\nEmpresa · Empresa Demo', current.body)
+            self.assertEqual('Servicio · Sistema GTM, HubSpot' in current.body, step in (1, 2))
+            self.assertTrue(current.body.endswith('/thread/1'))
+            self.assertTrue(Notification.objects.get(pk=notice.pk).is_read)
+            self.assertEqual(Notification.objects.count(), 1)
+        self.assertIn('Servicio · E-Commerce\nCanal preferido · WhatsApp', current.body)
+        self.assertEqual([call.args[1] for call in publish.call_args_list],
+                         ['message.created'] + ['message.updated'] * 3)
+        self.assertEqual(post.call_args.args, (URL,))
+        self.assertFalse(post.call_args.kwargs['allow_redirects'])
+        self.assertEqual(set(post.call_args.kwargs['json']['properties']), set(project))
+        self.assertIn('Servicio · E-Commerce', str(self.client.get(self.url + 'messages/').data))
+        self.assertEqual(self.as_person(self.bob).get(self.url + 'messages/').status_code, 404)
+
+    @override_settings(HUBSPOT_INBOUND_CONTACTS=True)
+    @patch('boldApp.mensajeria.inbound_details.requests.post')
+    @patch('boldApp.mensajeria.hubspot_inbound.get_metadata')
+    def test_no_historical_interests_untrusted_text_or_other_threads(self, get, post):
+        row = self.crm_row({'firstname': 'Ana', 'company': 'Demo\n@todos', SERVICE: 'branding',
+                            PREFERENCE: 'https://example.com', 'email': 'private@example.com'})
+        row['propertiesWithHistory'][SERVICE][0]['timestamp'] = (self.now - timedelta(days=1)).isoformat()
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {'results': [row, self.crm_row({'firstname': 'Otra'}, '800')]}
+        get.side_effect = [self.account, {'results': [self.thread(1), self.thread(2, associatedContactId='800', spam=True),
+                          self.thread(3, associatedContactId='900'), self.thread(4, associatedContactId='900')]}]
+        self.assertEqual(sync(self.config), 3)
+        self.assertEqual(post.call_args.kwargs['json']['inputs'], [{'id': '123456'}])
+        self.assertEqual(ChannelMessage.objects.filter(body__contains='Nombre · Ana').count(), 1)
+        for message in ChannelMessage.objects.all():
+            for forbidden in ('Branding', '@todos', 'example.com', 'Otra', 'PRIVATE'):
+                self.assertNotIn(forbidden, message.body)
+
+    @override_settings(HUBSPOT_INBOUND_CONTACTS=True)
+    @patch('boldApp.mensajeria.inbound_details.requests.post')
+    @patch('boldApp.mensajeria.hubspot_inbound.get_metadata')
+    def test_crm_limit_pauses_details_only(self, get, post):
+        get.side_effect = [self.account, {'results': [self.thread(1)]}, {'results': [self.thread(2)]}]
+        post.return_value.status_code = 429
+        self.assertEqual(sync(self.config), 1)
+        self.assertEqual(sync(self.config), 1)
+        self.assertEqual(Notification.objects.count(), 2)
+        post.assert_called_once()
+
+    @override_settings(HUBSPOT_INBOUND_CONTACTS=True)
+    @patch('boldApp.mensajeria.inbound_details.requests.post')
+    @patch('boldApp.mensajeria.hubspot_inbound.get_metadata')
+    def test_fifty_visitors_one_batch_per_cycle(self, get, post):
+        self.now -= timedelta(seconds=55)
+        page = {'results': [self.thread(i, associatedContactId=str(i)) for i in range(1, 51)]}
+        get.side_effect = [self.account, page, page]
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {
+            'results': [self.crm_row({'company': f'Demo {i}'}, str(i)) for i in range(1, 51)]}
+        self.assertEqual(sync(self.config), 50)
+        self.assertEqual(sync(self.config), 0)
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(Notification.objects.count(), 50)
+        self.assertEqual(ChannelMessage.objects.count(), 50)
+        for message in ChannelMessage.objects.all():
+            self.assertIn(f'Empresa · Demo {message.sequence}\n', message.body)
+            self.assertEqual(message.version, 2)
