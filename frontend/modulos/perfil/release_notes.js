@@ -662,6 +662,15 @@ const vaultNote = {
 
 export const releaseNotes = [
     {
+        id:"2026-12-18-slack-copiar-fecha", date:"2026-12-18", category:"Mejoras", icon:"update",
+        title:"Copia mensajes y consulta la fecha en Slack",
+        summary:"Los mensajes de canales e hilos muestran la fecha junto a la hora.",
+        sections:[{title:"Copiar texto",items:[
+            "En las opciones de un mensaje con texto, selecciona Copiar mensaje. En computadora también puedes usar el icono de copia al pasar el cursor.",
+            "Para copiar solo una parte, selecciona el fragmento y usa el menú de tu dispositivo o el atajo de teclado."
+        ]}],
+    },
+    {
         id:"2026-12-09-cambio-cargo-tareas", date:"2026-12-09", category:"Mejoras", icon:"update",
         title:"Cambio de cargo con traslado de trabajo", summary:"Administración puede trasladar el trabajo entre dos plazas activas del mismo empleado y liberar la anterior.",
         sections:[{title:"Cómo usarlo",items:["En Administración → Empleados → Cargos, pulsa Trasladar trabajo y retirar en la plaza anterior. Elige la nueva plaza, revisa los dos cargos y confirma con motivo y MFA.",

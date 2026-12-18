@@ -297,6 +297,11 @@ CELERY_TASK_ALWAYS_EAGER = os.environ.get(
     "true" if "REDIS_URL" not in os.environ else "false",
 ).lower() == "true"
 CELERY_TASK_EAGER_PROPAGATES = False
+HUBSPOT_INBOUND = {
+    key: os.environ.get('HUBSPOT_INBOUND_' + key.upper(), '').strip()
+    for key in ('portal', 'account', 'channel', 'unit', 'token', 'start')
+}
+
 CELERY_BEAT_SCHEDULE = {
     "sync-meet-history": {"task": "boldApp.workspace.tasks.schedule_meet_sync", "schedule": 60.0},
     "recover-web-push": {"task": "boldApp.notificaciones.tasks.drain_web_push", "schedule": 30.0},
@@ -327,6 +332,12 @@ SHEETS_AGENDA_SOURCE = os.environ.get("SHEETS_AGENDA_SOURCE", "")
 # En producción Sheets permanece cerrado hasta configurar las unidades del piloto.
 SHEETS_PILOT_ENABLED = os.environ.get("SHEETS_PILOT_ENABLED", "false" if DEBUG else "true").lower() in {"true", "1"}
 SHEETS_PILOT_UNIT_IDS = tuple(value.strip().lower() for value in os.environ.get("SHEETS_PILOT_UNIT_IDS", "").split(",") if value.strip())
+if all(HUBSPOT_INBOUND.values()):
+    CELERY_BEAT_SCHEDULE['hubspot-inbound'] = {
+        'task': 'boldApp.mensajeria.hubspot_inbound.poll_inbound',
+        'schedule': 30.0, 'options': {'expires': 29},
+    }
+
 # Chat/Slack are available organization-wide. An explicit restricted rollout
 # remains supported for isolated staging or an operational rollback.
 MESSAGING_PILOT_ENABLED = os.environ.get("MESSAGING_PILOT_ENABLED", "false").lower() in {"true", "1"}
@@ -358,7 +369,7 @@ CACHES = {
                  "KEY_PREFIX": "bold-presence", "OPTIONS": {"socket_connect_timeout": 2, "socket_timeout": 2}}
         if os.environ.get("REDIS_URL") else {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "bold-presence"},
 }
-for cache_name in ('mcp', 'support'):
+for cache_name in ('mcp', 'support', 'inbound'):
     CACHES[cache_name] = {
         'BACKEND': 'django.core.cache.backends.redis.RedisCache', 'LOCATION': redis_url,
         'KEY_PREFIX': 'bold-' + cache_name,

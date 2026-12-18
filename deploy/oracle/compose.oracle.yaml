@@ -201,6 +201,9 @@ services:
     # publica HTTP, por lo que ese healthcheck produciria un falso negativo.
     healthcheck:
       disable: true
+    env_file:
+      - path: "${BOLD_INBOUND_ENV_FILE:-/etc/bold-app/inbound.env}"
+        required: false
     environment: *backend-environment
     command: ["celery", "-A", "config", "worker", "-B", "--schedule=/tmp/celerybeat-schedule", "--loglevel=info", "--concurrency=2"]
     depends_on:

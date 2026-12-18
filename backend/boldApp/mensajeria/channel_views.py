@@ -145,7 +145,7 @@ def channel_message_data(message, actor_id, policy):
             "media": media_data(message),
             "author": {"employee_id": str(message.author_id), "name": message.author.full_name,
                        "avatar_url": account.avatar_url if account else None,
-                       "is_bot": message.automation_kind == 'support'},
+                       "is_bot": message.automation_kind in ('support', 'hubspot_inbound')},
             "department": {"name": message.department_name, "color": message.department_color},
             "created_at": message.created_at, "edited_at": message.edited_at, "version": message.version,
             "thread_title": message.thread_title, "thread_started_at": message.thread_started_at,

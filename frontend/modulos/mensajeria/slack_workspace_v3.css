@@ -75,7 +75,7 @@
 :root .slack_module .slack_message_card {position:relative;min-width:0;padding:0 5px;border:0;border-radius:0;background:transparent;}
 :root .slack_module .slack_mine .slack_message_card {border:0;border-left:2px solid color-mix(in srgb,var(--bold_red) 45%,var(--bold_line));padding-left:8px;}
 :root .slack_module .slack_message_card > header {font-size:12px;gap:6px;padding-right:27px;min-height:22px;}
-:root .slack_module .slack_message_card time {font-size:10px;}
+:root .slack_module .slack_message_card time {font-size:12px;white-space:nowrap;}
 :root .slack_module .slack_message_card .slack_department {font-size:9px;padding:1px 5px;border-radius:3px;}
 :root .slack_module .slack_message_body {padding:3px 0;font-size:13px;line-height:1.55;}
 :root .slack_module .slack_message_body a {color:var(--bold_red_dark);}
@@ -256,7 +256,7 @@ html.theme_dark .slack_module .slack_message_body a {color:#ff8585;}
     :root .slack_module .slack_avatar {width:30px;height:30px;min-height:30px;flex-basis:30px;}
     :root .slack_module .slack_message_card {padding:0 2px;}
     :root .slack_module .slack_message_card > header {padding-right:42px;gap:4px;font-size:11px;}
-    :root .slack_module .slack_message_card time {font-size:9px;}
+    :root .slack_module .slack_message_card time {font-size:12px;white-space:nowrap;}
     :root .slack_module .slack_message_card .slack_department {font-size:8px;padding:1px 3px;}
     :root .slack_module .slack_message_body {font-size:13px;}
     :root .slack_module .slack_message_card > footer button {min-height:34px;}
@@ -282,3 +282,10 @@ html.theme_dark .slack_module .slack_message_body a {color:#ff8585;}
     :root .slack_module .slack_schedule_fields .bold_date_trigger_btn {min-height:44px;}
 }
 @media(prefers-reduced-motion:reduce){:root .slack_module,:root .slack_module :is(.slack_rail,.slack_server_search,.slack_rail_home > span,.slack_server_identity,.slack_sidebar,.slack_main) {transition:none !important;}:root .slack_server_tooltip:popover-open {animation:none;}:root .slack_module button,:root .slack_module .slack_message {transition:none;} :root .slack_module .messaging_recording_meter path {animation:none;}}
+
+:root .slack_module .slack_message_body, :root .slack_module .slack_message_body * {
+    -webkit-user-select:text; user-select:text; -webkit-touch-callout:default;
+}
+:root .slack_module .slack_copy_status {
+    display:block; font-size:12px; padding:4px 0; color:var(--bold_text);
+}

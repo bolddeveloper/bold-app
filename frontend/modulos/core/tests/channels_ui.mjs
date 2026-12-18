@@ -221,6 +221,26 @@ try {
     assert.match(document.querySelector(".slack_message_body").textContent,/<script>/);
     assert.match(document.querySelector(".slack_message_card .slack_department").textContent,/Marketing/);
     assert.equal(document.querySelector(".slack_message_body a").rel,"noopener noreferrer");
+    const firstCard = document.querySelector('.slack_message_card');
+    const displayDate = firstCard.querySelector('time');
+    assert.ok(displayDate.textContent.includes(String(new Date(displayDate.dateTime).getFullYear())));
+    assert.match(displayDate.textContent, /\d{2}:\d{2}/);
+    let copiedMessage;
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{copiedMessage=value;}}});
+    firstCard.querySelector('.slack_message_toolbar [aria-label="Copiar mensaje"]').click();
+    await waitFor(()=>firstCard.querySelector('.slack_copy_status'));
+    assert.equal(copiedMessage,firstCard.querySelector('.slack_message_body').textContent);
+    assert.equal(firstCard.querySelector('.slack_copy_status').textContent,'Mensaje copiado.');
+    delete navigator.clipboard;
+    firstCard.querySelector('[aria-label="Opciones de este mensaje"]').click();
+    await waitFor(()=>firstCard.querySelector('.messaging_message_menu:not([hidden])'));
+    [...firstCard.querySelectorAll('.messaging_message_menu button')].find(node=>node.textContent==='Copiar mensaje').click();
+    await waitFor(()=>window.getSelection().toString()===copiedMessage);
+    const nativeMenu=new dom.window.MouseEvent('contextmenu',{bubbles:true,cancelable:true});
+    firstCard.querySelector('.slack_message_body').dispatchEvent(nativeMenu);
+    assert.equal(nativeMenu.defaultPrevented,false);
+    window.getSelection().removeAllRanges();
+
     assert.equal([...document.querySelectorAll("button")].filter(node=>node.textContent === "Editar mi mensaje").length,1);
     document.querySelector('[aria-label="Abrir chat con Colega"]').click(); assert.deepEqual(opens,["peer"]);
     document.querySelector('[aria-label="Abrir servidor IT"]').dispatchEvent(new dom.window.MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:50,clientY:50}));

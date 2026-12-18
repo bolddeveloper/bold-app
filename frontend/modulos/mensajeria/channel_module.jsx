@@ -28,6 +28,7 @@ import "./slack_workspace_v3.css";
 import './channel_editor.css';
 import "./chat_panels_v3.css";
 import ComposerOptions from "./composer_options.jsx";
+import {messageTime} from './channel_message_display.js';
 import MessageActions from "./chat_message_actions.jsx";
 import ChannelTaskPicker from "./channel_task_picker.jsx";
 import ChannelAccessEditor from "./channel_access_editor.jsx";
@@ -794,7 +795,7 @@ export default function ChannelModule() {
                         {(!index || dayLabel(messages[index-1].created_at) !== dayLabel(message.created_at)) && <p className="slack_day">{dayLabel(message.created_at)}</p>}
                         <article data-slack-message={message.id} className={`slack_message ${message.author.employee_id === actorId ? "slack_mine" : ""}`}>
                             <button type="button" className="slack_avatar" disabled={message.author.is_bot || message.author.employee_id === actorId || sending || recording} aria-label={message.author.is_bot ? `${message.author.name}, asistente de inteligencia artificial` : `Abrir chat con ${message.author.name}`} onClick={() => shell.open_direct_chat(message.author)}><AvatarImage url={message.author.avatar_url} initials={initials(message.author.name)}/></button>
-                            <div className="slack_message_card"><header><strong>{message.author.name}</strong><Department value={message.department}/><time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString("es")}>{new Date(message.created_at).toLocaleTimeString("es",{hour:"2-digit",minute:"2-digit"})}</time>{message.edited_at && <small>editado</small>}</header>
+                            <div className="slack_message_card"><header><strong>{message.author.name}</strong><Department value={message.department}/><time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString("es")}>{messageTime(message.created_at)}</time>{message.edited_at && <small>editado</small>}</header>
                                 {message.body && <p className="slack_message_body"><MentionText text={message.body} mentions={message.mentions}/></p>}
                                 {message.media && <MessageMedia message={message} author={message.author} fetchMedia={channelApi.media}/>}
                                 <MessageActions key={`${identity}:${message.id}`} kind="channel" containerId={selected.id} scopeKey={readingScope({kind:'channel',channel_id:selected.id,parent_id:message.parent_id})} message={message} disabled={sending || recording} canPin={selected.can_manage && selected.can_send} onPinChange={messageChanged} onDenied={report} onThread={!message.parent_id ? ()=>openThread(message):undefined} canEdit={message.can_edit && Date.now()<Date.parse(message.editable_until)} onEdit={()=>setEdit({...message})}/>

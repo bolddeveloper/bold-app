@@ -6,6 +6,7 @@ import {channelApi,channelError,createChannelRefresh,mergeChannelMessage,mergeCh
 import {initials,dayLabel} from './messaging_models.js';
 import MentionText from './mention_text.jsx';
 import {MessageMedia} from './message_media.jsx';
+import {messageTime} from './channel_message_display.js';
 import MessageActions from './chat_message_actions.jsx';
 import {useChannelReader} from './use_channel_reader.js';
 import {ThreadActions} from './thread_actions.jsx';
@@ -17,9 +18,9 @@ export function ThreadNotice({message,disabled,onBrowse}){
     if(!message.thread_started_at && !message.reply_count && !message.unread_reply_count)return null;
     return <div className="slack_thread_started"><MessageSquare size={14}/><span>{message.thread_starter_name ? `${message.thread_starter_name} abrió un hilo:`:'Se abrió un hilo:'} <strong>{threadTitle(message)}</strong></span><ReadingScopeBadge scopeKey={'thread:'+message.id}/>{message.unread_reply_count>0 && <strong className="slack_unread_badge">{message.unread_reply_count} sin leer</strong>}<button type="button" disabled={disabled} onClick={onBrowse}>Ver todos los hilos</button></div>;
 }
-const time=value=>new Date(value).toLocaleString('es',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+
 function Author({message}){
-    return <header><span className="slack_catalog_avatar"><AvatarImage url={message.author.avatar_url} initials={initials(message.author.name)}/></span><strong>{message.author.name}</strong><time dateTime={message.created_at}>{time(message.created_at)}</time></header>;
+    return <header><span className="slack_catalog_avatar"><AvatarImage url={message.author.avatar_url} initials={initials(message.author.name)}/></span><strong>{message.author.name}</strong><time dateTime={message.created_at}>{messageTime(message.created_at)}</time></header>;
 }
 
 export function ChannelCatalog({channel,disabled,onThread,onMessage,onDenied,onOpenChange,openRequest,onThreadChange,onRead}){
