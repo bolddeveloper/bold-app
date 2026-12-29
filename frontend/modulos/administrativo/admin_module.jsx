@@ -891,7 +891,78 @@ export function OrganizationManager({ data: initialData, isOwner = false, refres
     </form></div>}{editingUnit && <UnitEditor unit={editingUnit} units={data.units} unitTypes={data.unit_types} sensitivities={data.sensitivity_levels} onSave={editUnit} onClose={() => setEditingUnit(null)} />}{moduleRole && <RoleModuleAccessEditor role={moduleRole} onSave={saveModuleAccess} onClose={() => setModuleRole(null)} />}{editingRole && <RoleEditor role={editingRole} levels={levels} onSave={editRole} onClose={() => setEditingRole(null)} />}{showRoleMfa && <div className="admin_modal_backdrop"><form className="admin_delete_level" role="dialog" aria-modal="true" onSubmit={unlockRoleActions}><h3>Verificación MFA</h3><p>Ingresa el código de tu aplicación autenticadora.</p><input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required autoFocus /><footer><button type="button" onClick={() => setShowRoleMfa(false)} disabled={busy}>Cancelar</button><button className="admin_primary" disabled={busy} type="submit">Verificar</button></footer></form></div>}{deleteUnitTarget && <div className="admin_modal_backdrop"><section className="admin_delete_level" role="dialog" aria-modal="true"><h3>Eliminar unidad</h3><p>Solo pueden eliminarse unidades vacías. Reubica antes sus subunidades y plazas.</p><p>Para continuar, escribe <strong>{deleteUnitTarget.name}</strong>:</p><input value={unitDeleteConfirmation} onChange={event => setUnitDeleteConfirmation(event.target.value)} placeholder={deleteUnitTarget.name} autoFocus /><label className="admin_confirm_check"><input type="checkbox" checked={unitDeleteConfirmed} onChange={event => setUnitDeleteConfirmed(event.target.checked)} /> Confirmo que deseo eliminar esta unidad vacía.</label><footer><button type="button" onClick={() => setDeleteUnitTarget(null)} disabled={busy}>Cancelar</button><button type="button" className="admin_danger_button" disabled={busy || unitDeleteConfirmation !== deleteUnitTarget.name || !unitDeleteConfirmed} onClick={removeUnit}>Eliminar unidad</button></footer></section></div>}{deleteRoleTarget && <div className="admin_modal_backdrop"><section className="admin_delete_level" role="dialog" aria-modal="true"><h3>Eliminar cargo</h3><p>Para eliminar, escribe el cargo seleccionado:</p><input value={roleDeleteConfirmation} onChange={event => setRoleDeleteConfirmation(event.target.value)} placeholder={deleteRoleTarget.title} autoFocus /><label className="admin_confirm_check"><input type="checkbox" checked={roleDeleteConfirmed} onChange={event => setRoleDeleteConfirmed(event.target.checked)} /> ¿Estás seguro de la eliminación?</label><footer><button type="button" onClick={() => setDeleteRoleTarget(null)} disabled={busy}>Cancelar</button><button type="button" className="admin_danger_button" disabled={busy || roleDeleteConfirmation !== deleteRoleTarget.title || !roleDeleteConfirmed} onClick={removeRole}>Eliminar cargo</button></footer></section></div>}{deleteOptionTarget && <div className="admin_modal_backdrop"><section className="admin_delete_level" role="dialog" aria-modal="true"><h3>Eliminar opción</h3><p>Para eliminar, escribe la opción seleccionada:</p><input value={optionDeleteConfirmation} onChange={event => setOptionDeleteConfirmation(event.target.value)} placeholder={deleteOptionTarget.option.value} autoFocus /><label className="admin_confirm_check"><input type="checkbox" checked={optionDeleteConfirmed} onChange={event => setOptionDeleteConfirmed(event.target.checked)} /> ¿Estás seguro de la eliminación?</label><footer><button type="button" onClick={() => setDeleteOptionTarget(null)} disabled={busy}>Cancelar</button><button type="button" className="admin_danger_button" disabled={busy || optionDeleteConfirmation !== deleteOptionTarget.option.value || !optionDeleteConfirmed} onClick={removeOption}>Eliminar opción</button></footer></section></div>}{deleteLevel && <div className="admin_modal_backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setDeleteLevel(""); }}><section className="admin_delete_level" role="dialog" aria-modal="true" aria-labelledby="delete_level_title"><h3 id="delete_level_title">Eliminar nivel</h3><p>Para eliminar, escribe el nivel seleccionado:</p><input value={deleteConfirmation} onChange={event => setDeleteConfirmation(event.target.value)} placeholder={deleteLevel} autoFocus /><label className="admin_confirm_check"><input type="checkbox" checked={deleteConfirmed} onChange={event => setDeleteConfirmed(event.target.checked)} /> ¿Estás seguro de la eliminación?</label><footer><button type="button" onClick={() => setDeleteLevel("")} disabled={busy}>Cancelar</button><button type="button" className="admin_danger_button" disabled={busy || deleteConfirmation !== deleteLevel || !deleteConfirmed} onClick={removeLevel}>Eliminar nivel</button></footer></section></div>}</>;
 }
 
+function ReportingEditor({position, positions, actionsUnlocked, onClose, onSaved}) {
+    const original = position.reports_to_position || "";
+    const [manager, setManager] = useState(original);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState("");
+    useDialog(!saving, ".admin_reporting_editor", onClose);
+    const current = positions.find(row => row.id === original);
+    const children = new Map();
+    for (const row of positions) {
+        if (!children.has(row.reports_to_position)) children.set(row.reports_to_position, []);
+        children.get(row.reports_to_position).push(row.id);
+    }
+    const excluded = new Set([position.id]);
+    for (const id of excluded) {
+        for (const child of children.get(id) || []) excluded.add(child);
+    }
+    const options = positions.filter(row => !excluded.has(row.id)).map(row => ({
+        value: row.id, label: positionLabel(row),
+    }));
+
+    async function save(event) {
+        event.preventDefault();
+        if (saving || manager === original) return;
+        const form = new FormData(event.currentTarget);
+        const reason = form.get("reason").trim();
+        if (reason.length < 8) return setError("Escribe un motivo de al menos 8 caracteres.");
+        const next = options.find(row => row.value === manager);
+        const result = await adminDialog({
+            title: "¿Cambiar jefatura?",
+            text: positionLabel(position) + (next ? " pasará a reportar a " + next.label : " quedará sin jefatura") + ".",
+            icon: "question", showCancelButton: true, confirmButtonText: "Cambiar jefatura",
+        });
+        if (!result.isConfirmed) return;
+        setSaving(true);
+        setError("");
+        try {
+            if (!actionsUnlocked) await coreApi.stepUpMfa(form.get("code"));
+            await adminApi.updatePosition(position.id, {
+                reports_to_position: manager || null, expected_manager: original || null, reason,
+            });
+            onSaved(manager || null);
+        } catch (problem) {
+            setError(problem.fields?.detail || problem.message);
+            setSaving(false);
+        }
+    }
+    return <div className="admin_modal_backdrop">
+        <form className="admin_form admin_role_editor admin_reporting_editor" role="dialog" aria-modal="true" aria-labelledby="reporting_title" onSubmit={save}>
+            <header><div><span className="admin_eyebrow">ORGANIZACIÓN</span><h2 id="reporting_title">Cambiar jefatura</h2></div></header>
+            <strong>{positionLabel(position)}</strong>
+            <p>Jefatura actual · {current ? positionLabel(current) : "Sin jefatura"}</p>
+            <label>Reportar a<AdminSelect label="Reportar a" value={manager} onValueChange={setManager} searchable
+                searchPlaceholder="Buscar por persona, cargo o departamento"
+                options={[{value:"", label:"Sin jefatura"}, ...options]} /></label>
+            <p className="admin_editor_hint">El cambio puede modificar qué equipos aparecen en Informes. La persona conserva su plaza y sus tareas.</p>
+            <label>Motivo del cambio<textarea name="reason" minLength={8} maxLength={1000} required /></label>
+            {!actionsUnlocked && <label>Código MFA<input type="password" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>}
+            {error && <p role="alert">{error}</p>}
+            <footer><button type="button" disabled={saving} onClick={onClose}>Cancelar</button>
+                <button className="admin_primary" type="submit" disabled={saving || manager === original}>{saving ? "Guardando…" : "Guardar cambios"}</button></footer>
+        </form>
+    </div>;
+}
+
 function OrganizationStructure({ data, actionsUnlocked, onUnlock, onCreate, onEditUnit, onDeleteUnit, setData, setNotice }) {
+    const [editingPosition, setEditingPosition] = useState(null);
+    function reportingSaved(manager) {
+        setData(current => ({...current, positions: current.positions.map(row =>
+            row.id === editingPosition.id ? {...row, reports_to_position: manager} : row)}));
+        setEditingPosition(null);
+        setNotice("Jefatura actualizada. El cambio quedó registrado en auditoría.");
+    }
     const roots = data.units.filter(unit => !unit.parent_unit || !data.units.some(row => String(row.id) === String(unit.parent_unit)));
     const [expanded, setExpanded] = useState(() => new Set(roots.map(unit => String(unit.id))));
     const [query, setQuery] = useState(""), [status, setStatus] = useState("all"), [sensitivity, setSensitivityFilter] = useState("");
@@ -908,9 +979,12 @@ function OrganizationStructure({ data, actionsUnlocked, onUnlock, onCreate, onEd
     function UnitNode({ unit, depth = 0 }) {
         if (!matches(unit)) return null;
         const children = childrenFor(unit), positions = positionsFor(unit), open = expanded.has(String(unit.id)) || Boolean(normalized);
-        return <div className="admin_org_branch" style={{ "--tree-depth": depth }}><article className="admin_org_unit"><button className="admin_org_expand" type="button" aria-expanded={open} onClick={() => setExpanded(current => { const next = new Set(current); open ? next.delete(String(unit.id)) : next.add(String(unit.id)); return next; })}><ChevronDown size={17} /></button><Building2 size={19} /><div><strong>{unit.name}</strong><span>{unit.unit_type} · sensibilidad {unit.sensitivity_level}</span></div><span className="admin_org_count">{unit.is_control_plane ? "Estructural" : `${positions.length} plazas`}</span><WidgetMenu>{close => <><button type="button" onClick={() => { onCreate("unit", unit.id); close(); }}>Agregar subunidad</button><button type="button" onClick={() => { onCreate("position", unit.id); close(); }}>Agregar plaza</button><button type="button" onClick={() => { actionsUnlocked ? onEditUnit(unit) : onUnlock(); close(); }}>{unit.is_control_plane ? "Editar unidad" : "Editar o mover"}</button>{!unit.is_control_plane && <button className="is_danger" type="button" onClick={() => { actionsUnlocked ? onDeleteUnit(unit) : onUnlock(); close(); }}>Eliminar unidad</button>}</>}</WidgetMenu></article>{open && <div className="admin_org_children">{positions.map(position => { const manager = data.positions.find(row => String(row.id) === String(position.reports_to_position)); return <article className={`admin_org_position ${position.is_protected ? "is_protected" : ""}`} key={position.id}><span className={`admin_position_state ${position.occupied ? "is_occupied" : ""}`} /><div><strong>{position.role_title}</strong><span>{position.occupant_name || "Plaza vacante"}{manager ? ` · reporta a ${manager.role_title}` : ""}</span></div><span className={`admin_status ${position.is_protected || position.is_open ? "is_active" : ""}`}>{position.is_protected ? "Protegida" : position.is_open ? "Abierta" : "Cerrada"}</span>{!position.is_protected && <WidgetMenu>{close => <><button type="button" onClick={() => { togglePosition(position); close(); }}>{position.is_open ? "Cerrar plaza" : "Abrir plaza"}</button></>}</WidgetMenu>}</article>; })}{children.map(child => <UnitNode unit={child} depth={depth + 1} key={child.id} />)}</div>}</div>;
+        return <div className="admin_org_branch" style={{ "--tree-depth": depth }}><article className="admin_org_unit"><button className="admin_org_expand" type="button" aria-expanded={open} onClick={() => setExpanded(current => { const next = new Set(current); open ? next.delete(String(unit.id)) : next.add(String(unit.id)); return next; })}><ChevronDown size={17} /></button><Building2 size={19} /><div><strong>{unit.name}</strong><span>{unit.unit_type} · sensibilidad {unit.sensitivity_level}</span></div><span className="admin_org_count">{unit.is_control_plane ? "Estructural" : `${positions.length} plazas`}</span><WidgetMenu>{close => <><button type="button" onClick={() => { onCreate("unit", unit.id); close(); }}>Agregar subunidad</button><button type="button" onClick={() => { onCreate("position", unit.id); close(); }}>Agregar plaza</button><button type="button" onClick={() => { actionsUnlocked ? onEditUnit(unit) : onUnlock(); close(); }}>{unit.is_control_plane ? "Editar unidad" : "Editar o mover"}</button>{!unit.is_control_plane && <button className="is_danger" type="button" onClick={() => { actionsUnlocked ? onDeleteUnit(unit) : onUnlock(); close(); }}>Eliminar unidad</button>}</>}</WidgetMenu></article>{open && <div className="admin_org_children">{positions.map(position => { const manager = data.positions.find(row => String(row.id) === String(position.reports_to_position)); return <article className={`admin_org_position ${position.is_protected ? "is_protected" : ""}`} key={position.id}><span className={`admin_position_state ${position.occupied ? "is_occupied" : ""}`} /><div><strong>{position.role_title}</strong><span>{position.occupant_name || "Plaza vacante"}{manager ? ` · reporta a ${positionLabel(manager)}` : ""}</span></div><span className={`admin_status ${position.is_protected || position.is_open ? "is_active" : ""}`}>{position.is_protected ? "Protegida" : position.is_open ? "Abierta" : "Cerrada"}</span>{!position.is_protected && <WidgetMenu>{close => <><button type="button" onClick={() => { setEditingPosition(position); close(); }}>Cambiar jefatura</button><button type="button" onClick={() => { togglePosition(position); close(); }}>{position.is_open ? "Cerrar plaza" : "Abrir plaza"}</button></>}</WidgetMenu>}</article>; })}{children.map(child => <UnitNode unit={child} depth={depth + 1} key={child.id} />)}</div>}</div>;
     }
-    return <section className="admin_org_structure"><div className="admin_org_filters"><label><Search size={17} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar unidad, cargo o empleado" /></label><AdminSelect label="Estado" value={status} onValueChange={setStatus} options={[{ value: "all", label: "Todas las plazas" }, { value: "occupied", label: "Ocupadas" }, { value: "vacant", label: "Vacantes" }]} /><AdminSelect label="Sensibilidad" value={sensitivity} onValueChange={setSensitivityFilter} options={[{ value: "", label: "Toda sensibilidad" }, ...data.sensitivity_levels.map(row => ({ value: row.value, label: row.value }))]} /></div><div className="admin_org_tree">{roots.map(unit => <UnitNode unit={unit} key={unit.id} />)}{!roots.some(matches) && <p className="admin_empty">No se encontraron resultados.</p>}</div></section>;
+    return <section className="admin_org_structure">
+        {editingPosition && <ReportingEditor position={editingPosition} positions={data.positions} actionsUnlocked={actionsUnlocked}
+            onClose={() => setEditingPosition(null)} onSaved={reportingSaved} />}
+        <div className="admin_org_filters"><label><Search size={17} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar unidad, cargo o empleado" /></label><AdminSelect label="Estado" value={status} onValueChange={setStatus} options={[{ value: "all", label: "Todas las plazas" }, { value: "occupied", label: "Ocupadas" }, { value: "vacant", label: "Vacantes" }]} /><AdminSelect label="Sensibilidad" value={sensitivity} onValueChange={setSensitivityFilter} options={[{ value: "", label: "Toda sensibilidad" }, ...data.sensitivity_levels.map(row => ({ value: row.value, label: row.value }))]} /></div><div className="admin_org_tree">{roots.map(unit => <UnitNode unit={unit} key={unit.id} />)}{!roots.some(matches) && <p className="admin_empty">No se encontraron resultados.</p>}</div></section>;
 }
 
 function OrganizationCatalog({ data, actionsUnlocked, onUnlock, onCreate, onEditRole, onDeleteRole, onManageOption, onModuleAccess }) {

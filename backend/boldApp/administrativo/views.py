@@ -842,9 +842,13 @@ class OrganizationCatalogViewSet(
 
     def perform_update(self, serializer):
         changed_fields = [field for field in serializer.validated_data if field != "reason"]
-        before = {field: str(getattr(serializer.instance, field, "")) for field in changed_fields}
+        def audit_values(instance):
+            return {field: str(getattr(instance, "reports_to_position_id" if field == "reports_to_position" else field, ""))
+                    for field in changed_fields}
+
+        before = audit_values(serializer.instance)
         instance = serializer.save()
-        after = {field: str(getattr(instance, field, "")) for field in changed_fields}
+        after = audit_values(instance)
         record_system_event(
             f"administration.{self.audit_target_type}_updated",
             self.request,
@@ -995,9 +999,37 @@ class PositionAdminViewSet(OrganizationCatalogViewSet):
         permission = HasRecentOperatorMFA if self.action in {"update", "partial_update"} else IsAdministrationOperator
         return [permission()]
 
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        if "reports_to_position" in request.data:
+            # Lock in a fixed order so two simultaneous moves cannot close a cycle.
+            self.reporting_lines = dict(Position.objects.select_for_update(no_key=True)
+                                        .order_by("pk").values_list("pk", "reports_to_position_id"))
+        return super().update(request, *args, **kwargs)
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if self.action in {"update", "partial_update"}:
+            return queryset.select_for_update(of=("self",))
+        return queryset
+
     def perform_update(self, serializer):
         if _position_is_owner_protected(serializer.instance):
             raise PermissionDenied("La plaza del propietario está protegida y no admite modificaciones.")
+        if "reports_to_position" in serializer.validated_data:
+            current = serializer.instance.reports_to_position_id
+            if "expected_manager" in self.request.data:
+                expected = self.request.data["expected_manager"]
+                if expected != (str(current) if current else None):
+                    raise ValidationError({"detail": "La jefatura cambió. Actualiza la estructura antes de continuar."})
+            manager = serializer.validated_data["reports_to_position"]
+            parent = manager.pk if manager else None
+            seen = {serializer.instance.pk}
+            while parent is not None:
+                if parent in seen:
+                    raise ValidationError({"detail": "Esta jefatura crearía un ciclo en la organización."})
+                seen.add(parent)
+                parent = self.reporting_lines[parent]
         assert_role_manageable(self.request, serializer.validated_data.get("job_role", serializer.instance.job_role))
         super().perform_update(serializer)
 

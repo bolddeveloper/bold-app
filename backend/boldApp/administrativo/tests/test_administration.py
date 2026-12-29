@@ -57,6 +57,42 @@ class AdministrationApiTests(TestCase):
         self.client.force_authenticate(self.owner, self.owner_session)
         self.client.credentials(HTTP_X_ASSIGNMENT_ID=str(self.owner_assignment.id))
 
+    def test_change_reporting_position_preserves_assignment_and_rejects_cycles(self):
+        assignment = UserAccount.objects.get(email="samuel@bold.gt").employee.position_assignments.get(
+            is_active=True, released_at__isnull=True)
+        position = assignment.position
+        unit = position.unit
+        manager = Position.objects.create(unit=unit, job_role=position.job_role)
+        child = Position.objects.create(unit=unit, job_role=position.job_role, reports_to_position=position)
+        descendant = Position.objects.create(unit=unit, job_role=position.job_role, reports_to_position=child)
+        endpoint = f"/api/v2/administration/positions/{position.pk}/"
+
+        def move(target, expected, reason="Cambio de estructura"):
+            return self.client.patch(endpoint, {
+                "reports_to_position": str(target.pk) if target else None,
+                "expected_manager": str(expected) if expected else None, "reason": reason,
+            }, format="json")
+
+        previous = position.reports_to_position_id
+        for invalid in (position, child, descendant):
+            self.assertEqual(move(invalid, previous).status_code, 400)
+        self.assertEqual(move(manager, previous, "").status_code, 400)
+        response = move(manager, previous)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(move(None, previous).status_code, 400)
+        event = SystemAuditEvent.objects.get(event_type="administration.position_updated", target_id=position.pk)
+        self.assertEqual(event.changes["after"]["reports_to_position"], str(manager.pk))
+        position.refresh_from_db()
+        self.assertEqual(position.reports_to_position_id, manager.pk)
+        self.assertEqual(move(None, manager.pk).status_code, 200)
+        position.refresh_from_db()
+        self.assertIsNone(position.reports_to_position_id)
+        assignment.refresh_from_db()
+        self.assertTrue(assignment.is_active)
+        self.assertEqual(assignment.position_id, position.pk)
+        self.owner_session.mfa_verified_at = timezone.now() - timedelta(hours=1)
+        self.assertEqual(move(manager, None).status_code, 403)
+
     def test_only_superuser_can_open_administration_and_sensitive_actions_require_recent_mfa(self):
         self.assertEqual(self.client.get("/api/v2/administration/dashboard/").status_code, 200)
         ordinary = UserAccount.objects.get(email="samuel@bold.gt")

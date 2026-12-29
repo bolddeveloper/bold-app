@@ -662,6 +662,15 @@ const vaultNote = {
 
 export const releaseNotes = [
     {
+        id: "2026-12-29-jefatura-plazas", date: "2026-12-29", category: "Mejoras", icon: "update",
+        title: "Cambia la jefatura de una plaza existente",
+        summary: "Desde Administración → Organización → Estructura, abre el menú de la plaza y elige Cambiar jefatura.",
+        sections: [
+            {title: "Elegir a quién reporta", items: ["Busca por persona, cargo o departamento, o elige Sin jefatura. El cambio conserva la plaza, su ocupante y sus tareas. Puede cambiar el alcance de los equipos visibles en Informes."]},
+            {title: "Confirmación y registro", items: ["La edición requiere permisos de Administración, MFA reciente y un motivo. BOLD descarta la propia plaza y sus subordinadas para evitar ciclos y registra el cambio en auditoría."]},
+        ],
+    },
+    {
         id:"2026-12-18-slack-copiar-fecha", date:"2026-12-18", category:"Mejoras", icon:"update",
         title:"Copia mensajes y consulta la fecha en Slack",
         summary:"Los mensajes de canales e hilos muestran la fecha junto a la hora.",
