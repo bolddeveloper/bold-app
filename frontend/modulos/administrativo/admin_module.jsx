@@ -13,6 +13,8 @@ import { coreApi } from "../core/core_api.js";
 import { adminApi } from "./admin_api.js";
 import { useDialog } from "../core/shared/use_dialog.js";
 import { useMediaQuery } from "../core/shared/use_media_query.js";
+import OrganizationChart from "./organization_chart.jsx";
+import {filterHierarchy, hierarchy, searchKey} from "./hierarchy.js";
 import Connectors from "./connectors.jsx";
 
 const adminDialog = options => Swal.fire({
@@ -323,7 +325,7 @@ function PositionHandover({employee, assignment, employees, onClose, onComplete}
     </div>;
 }
 
-function EmployeeDetail({ employee, employees, organization, onHandover, onRefresh, onEditName, onEditEmail, onAssignPosition, onReleasePosition, runAction, onPreviewOffboarding, offboarding, onExecuteOffboarding, offboardingResult, busy }) {
+function EmployeeDetail({ onPosition, employee, employees, organization, onHandover, onRefresh, onEditName, onEditEmail, onAssignPosition, onReleasePosition, runAction, onPreviewOffboarding, offboarding, onExecuteOffboarding, offboardingResult, busy }) {
     const [assigningPosition, setAssigningPosition] = useState(false);
     useEffect(() => setAssigningPosition(false), [employee.id]);
     const account = employee.account;
@@ -338,8 +340,10 @@ function EmployeeDetail({ employee, employees, organization, onHandover, onRefre
     return <article className="admin_employee_detail">
         <header><div className="admin_person_avatar"><AvatarImage url={account?.avatar_url} initials={employee.full_name.split(/\s+/).map(part => part[0]).slice(0, 2).join("")} /></div><div><div className="admin_employee_name"><h2>{employee.full_name}</h2><button type="button" onClick={onEditName} disabled={busy} aria-label={`Editar nombre de ${employee.full_name}`} title="Editar nombre"><Pencil size={15} /></button></div><div className="admin_employee_email"><p>{account?.email || "Sin cuenta"}</p>{account && <button type="button" onClick={onEditEmail} disabled={busy} aria-label={`Editar correo de ${employee.full_name}`} title="Corregir correo"><Pencil size={14} /></button>}</div></div><span className={`admin_status ${account?.is_active ? "is_active" : ""}`}>{account?.is_active ? "Activa" : "Inactiva"}</span></header>
         <dl className="admin_detail_grid"><div><dt>MFA</dt><dd>{account?.mfa_enabled ? "Configurado" : "Sin configurar"}</dd></div><div><dt>Sesiones</dt><dd>{account?.active_sessions ?? 0}</dd></div><div><dt>Correo verificado</dt><dd>{account?.email_verified_at ? "Sí" : "Pendiente"}</dd></div><div><dt>Último acceso</dt><dd>{dateTime(account?.last_login)}</dd></div></dl>
-        <section className="admin_employee_positions"><div className="admin_section_heading"><h3>Cargos</h3><button type="button" onClick={() => setAssigningPosition(current => !current)} disabled={!employee.is_active || !vacantPositions.length}>{assigningPosition ? "Cancelar" : "Asignar plaza"}</button></div>{employee.assignments.filter(row => row.is_active).map(row => <div className="admin_position_row" key={row.id}><p>{row.role_title} · {row.unit_name}</p>{!account?.is_superuser && <>{employee.is_active && <button type="button" disabled={busy} onClick={() => onHandover(row)}>Transferir a otro empleado</button>}{employee.is_active && employee.assignments.some(other => other.is_active && other.id !== row.id) && <button type="button" disabled={busy} onClick={() => onReleasePosition(row, true)}>Trasladar trabajo y retirar</button>}<button type="button" className="admin_release_position" disabled={busy} onClick={() => onReleasePosition(row)}>Retirar</button></>}</div>)}{!employee.assignments.some(row => row.is_active) && <p>Sin cargo activo.</p>}{!vacantPositions.length && <small>No hay plazas abiertas y vacantes disponibles.</small>}
-            {assigningPosition && <form className="admin_assignment_form" onSubmit={assignPosition}><label>Plaza vacante<AdminSelect name="position" label="Plaza vacante" required options={[{ value: "", label: "Seleccionar plaza" }, ...vacantPositions.map(item => ({ value: item.id, label: positionLabel(item) }))]} /></label><label>Motivo<textarea name="reason" minLength="8" maxLength="1000" required placeholder="Explica por qué se asigna esta plaza" /></label><button className="admin_primary" type="submit" disabled={busy}>{busy ? "Asignando…" : "Confirmar asignación"}</button></form>}
+        <section className="admin_employee_positions"><div className="admin_section_heading"><h3>Cargos</h3><button type="button" onClick={() => setAssigningPosition(current => !current)} aria-expanded={assigningPosition} disabled={busy || !employee.is_active || !vacantPositions.length}>{assigningPosition ? "Cancelar" : "Asignar plaza"}</button></div>{employee.assignments.filter(row => row.is_active).map(row => <div className="admin_position_row" key={row.id}><p><strong>{row.role_title}</strong> · {row.unit_name}</p>
+        {onPosition && organization.positions.some(item => item.id === row.position) &&
+            <button type="button" disabled={busy} onClick={() => onPosition(row.position)}>Ver en organigrama</button>}{!account?.is_superuser && <>{employee.is_active && <button type="button" disabled={busy} onClick={() => onHandover(row)}>Transferir a otro empleado</button>}{employee.is_active && employee.assignments.some(other => other.is_active && other.id !== row.id) && <button type="button" disabled={busy} onClick={() => onReleasePosition(row, true)}>Trasladar trabajo y retirar</button>}<button type="button" className="admin_release_position" disabled={busy} onClick={() => onReleasePosition(row)}>Retirar</button></>}</div>)}{!employee.assignments.some(row => row.is_active) && <p>Sin cargo activo.</p>}{!vacantPositions.length && <small>No hay plazas abiertas y vacantes disponibles.</small>}
+            {assigningPosition && <form className="admin_assignment_form" onSubmit={assignPosition}><label>Plaza vacante<AdminSelect name="position" label="Plaza vacante" searchable required options={[{ value: "", label: "Seleccionar plaza" }, ...vacantPositions.map(item => ({ value: item.id, label: positionLabel(item) }))]} /></label><label>Motivo<textarea name="reason" minLength="8" maxLength="1000" required placeholder="Explica por qué se asigna esta plaza" /></label><button className="admin_primary" type="submit" disabled={busy}>{busy ? "Asignando…" : "Confirmar asignación"}</button></form>}
         </section>
         <section><h3>Seguridad de la cuenta</h3><div className="admin_action_grid">
             {!account?.has_usable_password && <button onClick={() => runAction("resend", "Reenviar invitación")}>Reenviar invitación</button>}
@@ -358,16 +362,24 @@ function EmployeeDetail({ employee, employees, organization, onHandover, onRefre
     </article>;
 }
 
-export function Employees({ rows, organization, reload, refreshDirectory, setNotice, temporaryPasswordEnabled }) {
-    const [selectedId, setSelectedId] = useState(rows[0]?.id || "");
+export function Employees({ initialEmployee, onPosition, rows, organization, reload, refreshDirectory, setNotice, temporaryPasswordEnabled }) {
+    const [selectedId, setSelectedId] = useState(initialEmployee ?? rows[0]?.id ?? "");
     const [query, setQuery] = useState("");
     const [creating, setCreating] = useState(false);
     const [busy, setBusy] = useState(false);
     const [handover, setHandover] = useState(null);
     const [offboarding, setOffboarding] = useState(null);
     const [offboardingResult, setOffboardingResult] = useState(null);
-    const employee = rows.find(item => item.id === selectedId) || rows[0];
-    const filtered = rows.filter(item => `${item.full_name} ${item.account?.email || ""}`.toLowerCase().includes(query.toLowerCase()));
+    const employee = rows.find(item => item.id === selectedId) || (initialEmployee == null ? rows[0] : null);
+    const filtered = rows.filter(item => searchKey([item.full_name, item.account?.email,
+        ...item.assignments.filter(row => row.is_active).flatMap(row => [row.role_title, row.unit_name])].join(" ")).includes(searchKey(query)));
+    const panel = useRef(null);
+    useEffect(() => {
+        if (initialEmployee != null || creating) {
+            panel.current?.focus({preventScroll:true});
+            panel.current?.scrollIntoView({block:"start"});
+        }
+    }, [initialEmployee, creating]);
 
     async function create(event) {
         event.preventDefault();
@@ -585,7 +597,11 @@ export function Employees({ rows, organization, reload, refreshDirectory, setNot
     return <div className="admin_directory">
         {handover && employee?.id === handover.employeeId && <PositionHandover employee={employee} employees={rows}
             assignment={handover.assignment} onClose={() => setHandover(null)} onComplete={completeHandover}/>}
-        <aside><div className="admin_directory_tools"><label><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar empleado" /></label><button type="button" aria-label="Crear empleado" onClick={() => setCreating(true)}><UserPlus size={18} /></button></div><div className="admin_employee_list">{filtered.map(item => <button className={item.id === employee?.id ? "is_selected" : ""} type="button" key={item.id} onClick={() => { setSelectedId(item.id); setOffboarding(null); setOffboardingResult(null); }}><span>{item.full_name}</span><small>{item.account?.email || "Sin cuenta"}</small></button>)}</div></aside><main>{creating ? <CreateEmployee positions={organization.positions} onCreate={create} onCancel={() => setCreating(false)} busy={busy} temporaryPasswordEnabled={temporaryPasswordEnabled} /> : employee ? <EmployeeDetail employee={employee} employees={rows} organization={organization} onRefresh={reload} onEditName={editName} onEditEmail={editEmail} onAssignPosition={assignPosition} onReleasePosition={releasePosition} onHandover={assignment => setHandover({employeeId:employee.id, assignment})} runAction={runAction} onPreviewOffboarding={preview} offboarding={offboarding?.employee_id === employee.id ? offboarding : null} offboardingResult={offboardingResult?.employeeId === employee.id ? offboardingResult : null} onExecuteOffboarding={executeOffboarding} busy={busy} /> : <p>No hay empleados.</p>}</main></div>;
+        <aside><div className="admin_directory_tools"><label><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} type="search" aria-label="Buscar empleado por nombre, correo, cargo o unidad" placeholder="Buscar empleado o cargo" /></label><button type="button" aria-label="Crear empleado" disabled={busy || creating} onClick={() => setCreating(true)}><UserPlus size={18} /></button></div><div className="admin_employee_list">
+        {!filtered.length && <p className="admin_empty" role="status">No hay empleados que coincidan.</p>}
+        {filtered.map(item => <button disabled={busy || creating} aria-pressed={!creating && item.id === employee?.id} className={!creating && item.id === employee?.id ? "is_selected" : ""} type="button" key={item.id} onClick={() => { setSelectedId(item.id); panel.current?.focus({preventScroll:true}); panel.current?.scrollIntoView({block:"start"}); setOffboarding(null); setOffboardingResult(null); }}><span>{item.full_name}</span><small>{item.account?.email || "Sin cuenta"}</small>
+        {item.assignments.some(row => row.is_active) && <small>{item.assignments.filter(row => row.is_active).map(row => row.role_title).join(" · ")}</small>}
+        </button>)}</div></aside><main ref={panel} tabIndex={-1}>{creating ? <CreateEmployee positions={organization.positions} onCreate={create} onCancel={() => setCreating(false)} busy={busy} temporaryPasswordEnabled={temporaryPasswordEnabled} /> : employee ? <EmployeeDetail key={employee.id} onPosition={onPosition} employee={employee} employees={rows} organization={organization} onRefresh={reload} onEditName={editName} onEditEmail={editEmail} onAssignPosition={assignPosition} onReleasePosition={releasePosition} onHandover={assignment => setHandover({employeeId:employee.id, assignment})} runAction={runAction} onPreviewOffboarding={preview} offboarding={offboarding?.employee_id === employee.id ? offboarding : null} offboardingResult={offboardingResult?.employeeId === employee.id ? offboardingResult : null} onExecuteOffboarding={executeOffboarding} busy={busy} /> : <p>No hay empleados.</p>}</main></div>;
 }
 
 export function Audit({ page, onPage }) {
@@ -712,7 +728,7 @@ function UnitEditor({ unit, units, unitTypes, sensitivities, onSave, onClose }) 
             <label>Nombre<input name="name" defaultValue={unit.name} required maxLength={120} /></label>
             <label>Tipo<AdminSelect name="unit_type" label="Tipo de unidad" defaultValue={unit.unit_type} required options={unitTypes.map(row => ({ value: row.value, label: row.value }))} /></label>
             <label>Sensibilidad<AdminSelect name="sensitivity_level" label="Sensibilidad" defaultValue={unit.sensitivity_level} required options={sensitivities.map(row => ({ value: row.value, label: row.value }))} /></label>
-            {unit.is_control_plane ? <><label>Unidad superior<input value="Raíz de la organización" disabled /></label><input type="hidden" name="parent_unit" value="" /></> : <label>Unidad superior<AdminSelect name="parent_unit" label="Unidad superior" defaultValue={unit.parent_unit || ""} options={[{ value: "", label: "Ninguna · mover a la raíz" }, ...parentOptions.map(row => ({ value: row.id, label: row.name }))]} /></label>}
+            {unit.is_control_plane ? <><label>Unidad superior<input value="Raíz de la organización" disabled /></label><input type="hidden" name="parent_unit" value="" /></> : <label>Unidad superior<AdminSelect name="parent_unit" searchable label="Unidad superior" defaultValue={unit.parent_unit || ""} options={[{ value: "", label: "Ninguna · mover a la raíz" }, ...parentOptions.map(row => ({ value: row.id, label: row.name }))]} /></label>}
             <p className="admin_editor_hint">Al cambiar la unidad superior se moverá esta rama completa, incluidas sus subunidades y plazas.</p>
             <label>Motivo de la edición<textarea name="reason" minLength={8} maxLength={1000} required /></label>
             <footer><button type="button" disabled={submitting} onClick={onClose}>Cancelar</button><button className="admin_primary" type="submit" disabled={submitting}>{submitting ? "Guardando…" : "Guardar cambios"}</button></footer>
@@ -720,66 +736,15 @@ function UnitEditor({ unit, units, unitTypes, sensitivities, onSave, onClose }) 
     </div>;
 }
 
-function ReportingPosition({ units, positions }) {
-    const rootRef = useRef(null);
-    const [unit, setUnit] = useState("");
-    const [role, setRole] = useState("");
-    const [position, setPosition] = useState("");
-
-    useEffect(() => {
-        const form = rootRef.current?.closest("form");
-        const reset = () => {
-            setUnit("");
-            setRole("");
-            setPosition("");
-            if (rootRef.current) rootRef.current.open = false;
-        };
-        form?.addEventListener("reset", reset);
-        return () => form?.removeEventListener("reset", reset);
-    }, []);
-
-    useEffect(() => {
-        const closeOutside = event => {
-            if (rootRef.current?.open && !rootRef.current.contains(event.target)) rootRef.current.open = false;
-        };
-        const closeEscape = event => {
-            if (event.key === "Escape" && rootRef.current?.open) {
-                rootRef.current.open = false;
-                rootRef.current.querySelector("summary")?.focus();
-            }
-        };
-        document.addEventListener("pointerdown", closeOutside);
-        document.addEventListener("keydown", closeEscape);
-        return () => {
-            document.removeEventListener("pointerdown", closeOutside);
-            document.removeEventListener("keydown", closeEscape);
-        };
-    }, []);
-
-    const availableRoles = [...new Map(positions.filter(row => String(row.unit) === String(unit)).map(row => [String(row.job_role), { value: row.job_role, label: row.role_title }])).values()];
-    const availablePositions = positions.filter(row => String(row.unit) === String(unit) && String(row.job_role) === String(role));
-    const selected = positions.find(row => String(row.id) === String(position));
-    return <details className="admin_reporting" ref={rootRef}>
-        <summary className="admin_select_trigger" aria-label="Reportar a"><span>{selected ? positionLabel(selected) : "Sin jefatura"}</span><ChevronDown size={16} /></summary>
-        <div className="admin_reporting_menu">
-            <button type="button" className="admin_reporting_none" onClick={event => {
-                setUnit(""); setRole(""); setPosition(""); event.currentTarget.closest("details").open = false;
-            }}>Sin jefatura</button>
-            <label>Departamento de jefatura<AdminSelect label="Departamento de jefatura" value={unit} onValueChange={value => { setUnit(value); setRole(""); setPosition(""); }} options={[{ value: "", label: "Seleccionar" }, ...units.map(row => ({ value: row.id, label: row.name }))]} /></label>
-            {unit && <label>Cargo de jefatura<AdminSelect label="Cargo de jefatura" value={role} onValueChange={value => { setRole(value); setPosition(""); }} options={[{ value: "", label: "Seleccionar" }, ...availableRoles]} /></label>}
-            {role && <label>Plaza de jefatura<AdminSelect label="Plaza de jefatura" value={position} onValueChange={value => setPosition(value)} options={[{ value: "", label: "Seleccionar" }, ...availablePositions.map(row => ({ value: row.id, label: positionLabel(row) }))]} /></label>}
-            {selected && <button type="button" className="admin_reporting_done" onClick={event => { event.currentTarget.closest("details").open = false; }}>Listo</button>}
-        </div>
-        <input type="hidden" name="reports_to_position" value={position} />
-    </details>;
-}
-
-export function OrganizationManager({ data: initialData, isOwner = false, refreshDirectory = async () => {} }) {
+export function OrganizationManager({ data: initialData, employees = [], initialPosition, onEmployee, onChange, isOwner = false, refreshDirectory = async () => {} }) {
     const [moduleRole, setModuleRole] = useState(null);
     const setNotice = (message, isError = false) => adminDialog({ title: isError ? "No se pudo guardar" : "Cambio guardado", text: message, icon: isError ? "error" : "success" });
     const [editingRole, setEditingRole] = useState(null);
     const [editingUnit, setEditingUnit] = useState(null);
-    const [data, setData] = useState(initialData);
+    const [localData, setLocalData] = useState(initialData);
+    const data = onChange ? initialData : localData;
+    const setData = onChange || setLocalData;
+    const [unitFocus, setUnitFocus] = useState("");
     const [kind, setKind] = useState("unit");
     const [unitType, setUnitType] = useState("department");
     const [sensitivity, setSensitivity] = useState("normal");
@@ -800,7 +765,19 @@ export function OrganizationManager({ data: initialData, isOwner = false, refres
     const [optionDeleteConfirmed, setOptionDeleteConfirmed] = useState(false);
     const [positionUnit, setPositionUnit] = useState("");
     const [busy, setBusy] = useState(false);
-    const [section, setSection] = useState("structure");
+    const pendingAction = useRef(null);
+    const unlockThen = action => {
+        pendingAction.current = action;
+        setShowRoleMfa(true);
+    };
+    const closeMfa = () => { if (!busy) { pendingAction.current = null; setShowRoleMfa(false); } };
+    useDialog(showRoleMfa, ".admin_mfa_form", closeMfa);
+    useEffect(() => {
+        if (!roleActionsUnlocked) return;
+        const timer = setTimeout(() => setRoleActionsUnlocked(false), 600000);
+        return () => clearTimeout(timer);
+    }, [roleActionsUnlocked]);
+    const [section, setSection] = useState("chart");
     const [drawerOpen, setDrawerOpen] = useState(false);
     async function saveModuleAccess(role, values) {
         setBusy(true);
@@ -898,7 +875,15 @@ export function OrganizationManager({ data: initialData, isOwner = false, refres
     }
     async function unlockRoleActions(event) {
         event.preventDefault(); const code = new FormData(event.currentTarget).get("code"); setBusy(true);
-        try { await coreApi.stepUpMfa(code); setRoleActionsUnlocked(true); setShowRoleMfa(false); setNotice("Edición de cargos desbloqueada por 10 minutos."); setTimeout(() => setRoleActionsUnlocked(false), 600000); }
+        try {
+            await coreApi.stepUpMfa(code);
+            setRoleActionsUnlocked(true);
+            setShowRoleMfa(false);
+            const action = pendingAction.current;
+            pendingAction.current = null;
+            if (action) action();
+            else setNotice("Edición desbloqueada por 10 minutos.");
+        }
         catch (error) { setNotice(error.message, true); } finally { setBusy(false); }
     }
     async function manageOption(action, kindName, current, setCurrent) {
@@ -942,13 +927,25 @@ export function OrganizationManager({ data: initialData, isOwner = false, refres
         }
     }}>+ Agregar nivel</button><button type="button" disabled={!roleLevel} onClick={() => { setDeleteLevel(roleLevel); setDeleteConfirmation(""); setDeleteConfirmed(false); }}>Eliminar nivel</button></div>;
     const openCreate = (type, context = "") => { setKind(type); setRoleLevel(""); setPositionUnit(type === "position" ? context : ""); setParentUnit(type === "unit" ? context : ""); setDrawerOpen(true); };
-    return <><div className="admin_organization_workspace"><header className="admin_organization_toolbar"><div><span className="admin_eyebrow">GESTIÓN ORGANIZACIONAL</span><h2>Estructura y catálogos</h2><p>Organiza unidades, cargos y plazas desde una sola vista.</p></div><div className="admin_organization_create"><button type="button" onClick={() => openCreate("unit")}><Plus size={16} /> Nueva unidad</button><button type="button" onClick={() => openCreate("role")}><Plus size={16} /> Nuevo cargo</button><button className="admin_primary" type="button" onClick={() => openCreate("position")}><Plus size={16} /> Nueva plaza</button></div></header><nav className="admin_organization_tabs" aria-label="Secciones de organización"><button className={section === "structure" ? "is_active" : ""} type="button" onClick={() => setSection("structure")}>Estructura</button><button className={section === "catalogs" ? "is_active" : ""} type="button" onClick={() => setSection("catalogs")}>Catálogos</button><button className="admin_unlock_editing" type="button" onClick={() => setShowRoleMfa(true)}><ShieldCheck size={16} /> {roleActionsUnlocked ? "Edición desbloqueada" : "Desbloquear edición"}</button></nav>{section === "structure" ? <OrganizationStructure data={data} actionsUnlocked={roleActionsUnlocked} onUnlock={() => setShowRoleMfa(true)} onCreate={openCreate} onEditUnit={setEditingUnit} onDeleteUnit={unit => { setDeleteUnitTarget(unit); setUnitDeleteConfirmation(""); setUnitDeleteConfirmed(false); }} setData={setData} setNotice={setNotice} /> : <OrganizationCatalog data={data} actionsUnlocked={roleActionsUnlocked} onUnlock={() => setShowRoleMfa(true)} onCreate={openCreate} onEditRole={setEditingRole} onDeleteRole={role => { setDeleteRoleTarget(role); setRoleDeleteConfirmation(""); setRoleDeleteConfirmed(false); }} onManageOption={manageOption} onModuleAccess={isOwner ? setModuleRole : null} />}</div>{drawerOpen && <div className="admin_organization_drawer_backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setDrawerOpen(false); }}><form className="admin_form admin_catalog_form admin_organization_drawer" role="dialog" aria-modal="true" aria-labelledby="organization_drawer_title" onSubmit={submit}><header><div><span className="admin_eyebrow">NUEVO REGISTRO</span><h2 id="organization_drawer_title">{kind === "unit" ? "Nueva unidad" : kind === "role" ? "Nuevo cargo" : "Nueva plaza"}</h2></div><button type="button" aria-label="Cerrar" onClick={() => setDrawerOpen(false)}>×</button></header>
-        {kind === "unit" && <><label>Nombre<input name="name" required /></label><label>Tipo<AdminSelect name="unit_type" label="Tipo" value={unitType} required onValueChange={setUnitType} options={data.unit_types.map(row => ({ value: row.value, label: row.value }))} /></label><label>Sensibilidad<AdminSelect name="sensitivity_level" label="Sensibilidad" value={sensitivity} required onValueChange={setSensitivity} options={data.sensitivity_levels.map(row => ({ value: row.value, label: row.value }))} /></label><label>Unidad superior<AdminSelect name="parent_unit" label="Unidad superior" value={parentUnit} onValueChange={setParentUnit} options={[{ value: "", label: "Ninguna" }, ...data.units.map(row => ({ value: row.id, label: row.name }))]} /></label></>}
+    return <><div className="admin_organization_workspace"><header className="admin_organization_toolbar"><h2>Gestionar estructura</h2><div className="admin_organization_create"><button type="button" onClick={() => openCreate("unit")}><Plus size={16} /> Nueva unidad</button><button type="button" onClick={() => openCreate("role")}><Plus size={16} /> Nuevo cargo</button><button className="admin_primary" type="button" onClick={() => openCreate("position")}><Plus size={16} /> Nueva plaza</button></div></header>
+        <nav className="admin_organization_tabs" aria-label="Secciones de organización">
+            {[["chart","Organigrama"],["structure","Unidades y plazas"],["catalogs","Cargos y catálogos"]].map(([id, label]) =>
+                <button type="button" key={id} className={section === id ? "is_active" : ""} aria-pressed={section === id}
+                    onClick={() => { setUnitFocus(""); setSection(id); }}>{label}</button>)}
+            <button className="admin_unlock_editing" type="button" disabled={roleActionsUnlocked} onClick={() => unlockThen(null)}>
+                <ShieldCheck size={16} /> {roleActionsUnlocked ? "Edición desbloqueada" : "Desbloquear edición"}
+            </button>
+        </nav>
+        {section !== "catalogs" ? <OrganizationStructure key={section} chart={section === "chart"} employees={employees}
+            initialPosition={initialPosition} onEmployee={onEmployee} unitFocus={unitFocus}
+            onUnit={id => { setUnitFocus(String(id)); setSection("structure"); }}
+            data={data} actionsUnlocked={roleActionsUnlocked} onUnlock={unlockThen} onCreate={openCreate} onEditUnit={setEditingUnit} onDeleteUnit={unit => { setDeleteUnitTarget(unit); setUnitDeleteConfirmation(""); setUnitDeleteConfirmed(false); }} setData={setData} setNotice={setNotice} /> : <OrganizationCatalog data={data} actionsUnlocked={roleActionsUnlocked} onUnlock={unlockThen} onCreate={openCreate} onEditRole={setEditingRole} onDeleteRole={role => { setDeleteRoleTarget(role); setRoleDeleteConfirmation(""); setRoleDeleteConfirmed(false); }} onManageOption={manageOption} onModuleAccess={isOwner ? setModuleRole : null} />}</div>{drawerOpen && <div className="admin_organization_drawer_backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setDrawerOpen(false); }}><form className="admin_form admin_catalog_form admin_organization_drawer" role="dialog" aria-modal="true" aria-labelledby="organization_drawer_title" onSubmit={submit}><header><div><span className="admin_eyebrow">NUEVO REGISTRO</span><h2 id="organization_drawer_title">{kind === "unit" ? "Nueva unidad" : kind === "role" ? "Nuevo cargo" : "Nueva plaza"}</h2></div><button type="button" aria-label="Cerrar" onClick={() => setDrawerOpen(false)}>×</button></header>
+        {kind === "unit" && <><label>Nombre<input name="name" required /></label><label>Tipo<AdminSelect name="unit_type" label="Tipo" value={unitType} required onValueChange={setUnitType} options={data.unit_types.map(row => ({ value: row.value, label: row.value }))} /></label><label>Sensibilidad<AdminSelect name="sensitivity_level" label="Sensibilidad" value={sensitivity} required onValueChange={setSensitivity} options={data.sensitivity_levels.map(row => ({ value: row.value, label: row.value }))} /></label><label>Unidad superior<AdminSelect name="parent_unit" searchable label="Unidad superior" value={parentUnit} onValueChange={setParentUnit} options={[{ value: "", label: "Ninguna" }, ...data.units.map(row => ({ value: row.id, label: row.name }))]} /></label></>}
         {kind === "role" && <><label>Título<input name="title" required /></label><label>Nivel<AdminSelect name="level" label="Nivel" value={roleLevel} onValueChange={setRoleLevel} options={[{ value: "", label: "Sin nivel" }, ...levelOptions.map(level => ({ value: level, label: level }))]} menuFooter={levelActions} /></label><label>Descripción<TextEditorField name="description" /></label></>}
         {kind === "position" && <>
             <label>Unidad<AdminSelect
                 name="unit"
-                label="Unidad"
+                label="Unidad" searchable
                 value={positionUnit}
                 required
                 onValueChange={setPositionUnit}
@@ -956,22 +953,24 @@ export function OrganizationManager({ data: initialData, isOwner = false, refres
             /></label>
             <label>Cargo<AdminSelect
                 name="job_role"
-                label="Cargo"
+                label="Cargo" searchable
                 required
                 options={[{ value: "", label: "Seleccionar" }, ...data.roles.map(row => ({ value: row.id, label: row.title }))]}
             /></label>
             <div className="admin_reporting_field">
                 <span>Reportar a</span>
-                <ReportingPosition units={data.units} positions={data.positions} />
+                <AdminSelect name="reports_to_position" label="Reportar a" searchable
+                    searchPlaceholder="Buscar por persona, cargo o unidad"
+                    options={[{value: "", label: "Sin jefatura"}, ...data.positions.map(item => ({value:item.id, label:positionLabel(item)}))]} />
             </div>
             <label>Orden<input type="number" value={positionUnit ? nextOrder : ""} readOnly /></label>
         </>}
-        <label>Motivo<textarea name="reason" minLength="8" required /></label>
+        <label>Motivo<textarea name="reason" minLength="8" maxLength="1000" placeholder="Explica el cambio en al menos 8 caracteres" required /></label>
         <footer>
             <span>Los cambios quedan registrados en auditoría.</span>
             <button className="admin_primary" disabled={busy} type="submit">{busy ? "Guardando…" : "Crear registro"}</button>
         </footer>
-    </form></div>}{editingUnit && <UnitEditor unit={editingUnit} units={data.units} unitTypes={data.unit_types} sensitivities={data.sensitivity_levels} onSave={editUnit} onClose={() => setEditingUnit(null)} />}{moduleRole && <RoleModuleAccessEditor role={moduleRole} onSave={saveModuleAccess} onClose={() => setModuleRole(null)} />}{editingRole && <RoleEditor role={editingRole} levels={levels} onSave={editRole} onClose={() => setEditingRole(null)} />}{showRoleMfa && <div className="admin_modal_backdrop"><form className="admin_delete_level" role="dialog" aria-modal="true" onSubmit={unlockRoleActions}><h3>Verificación MFA</h3><p>Ingresa el código de tu aplicación autenticadora.</p><input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required autoFocus /><footer><button type="button" onClick={() => setShowRoleMfa(false)} disabled={busy}>Cancelar</button><button className="admin_primary" disabled={busy} type="submit">Verificar</button></footer></form></div>}{deleteUnitTarget && <div className="admin_modal_backdrop"><section className="admin_delete_level" role="dialog" aria-modal="true"><h3>Eliminar unidad</h3><p>Solo pueden eliminarse unidades vacías. Reubica antes sus subunidades y plazas.</p><p>Para continuar, escribe <strong>{deleteUnitTarget.name}</strong>:</p><input value={unitDeleteConfirmation} onChange={event => setUnitDeleteConfirmation(event.target.value)} placeholder={deleteUnitTarget.name} autoFocus /><label className="admin_confirm_check"><input type="checkbox" checked={unitDeleteConfirmed} onChange={event => setUnitDeleteConfirmed(event.target.checked)} /> Confirmo que deseo eliminar esta unidad vacía.</label><footer><button type="button" onClick={() => setDeleteUnitTarget(null)} disabled={busy}>Cancelar</button><button type="button" className="admin_danger_button" disabled={busy || unitDeleteConfirmation !== deleteUnitTarget.name || !unitDeleteConfirmed} onClick={removeUnit}>Eliminar unidad</button></footer></section></div>}{deleteRoleTarget && <div className="admin_modal_backdrop"><section className="admin_delete_level" role="dialog" aria-modal="true"><h3>Eliminar cargo</h3><p>Para eliminar, escribe el cargo seleccionado:</p><input value={roleDeleteConfirmation} onChange={event => setRoleDeleteConfirmation(event.target.value)} placeholder={deleteRoleTarget.title} autoFocus /><label className="admin_confirm_check"><input type="checkbox" checked={roleDeleteConfirmed} onChange={event => setRoleDeleteConfirmed(event.target.checked)} /> ¿Estás seguro de la eliminación?</label><footer><button type="button" onClick={() => setDeleteRoleTarget(null)} disabled={busy}>Cancelar</button><button type="button" className="admin_danger_button" disabled={busy || roleDeleteConfirmation !== deleteRoleTarget.title || !roleDeleteConfirmed} onClick={removeRole}>Eliminar cargo</button></footer></section></div>}{deleteOptionTarget && <div className="admin_modal_backdrop"><section className="admin_delete_level" role="dialog" aria-modal="true"><h3>Eliminar opción</h3><p>Para eliminar, escribe la opción seleccionada:</p><input value={optionDeleteConfirmation} onChange={event => setOptionDeleteConfirmation(event.target.value)} placeholder={deleteOptionTarget.option.value} autoFocus /><label className="admin_confirm_check"><input type="checkbox" checked={optionDeleteConfirmed} onChange={event => setOptionDeleteConfirmed(event.target.checked)} /> ¿Estás seguro de la eliminación?</label><footer><button type="button" onClick={() => setDeleteOptionTarget(null)} disabled={busy}>Cancelar</button><button type="button" className="admin_danger_button" disabled={busy || optionDeleteConfirmation !== deleteOptionTarget.option.value || !optionDeleteConfirmed} onClick={removeOption}>Eliminar opción</button></footer></section></div>}{deleteLevel && <div className="admin_modal_backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setDeleteLevel(""); }}><section className="admin_delete_level" role="dialog" aria-modal="true" aria-labelledby="delete_level_title"><h3 id="delete_level_title">Eliminar nivel</h3><p>Para eliminar, escribe el nivel seleccionado:</p><input value={deleteConfirmation} onChange={event => setDeleteConfirmation(event.target.value)} placeholder={deleteLevel} autoFocus /><label className="admin_confirm_check"><input type="checkbox" checked={deleteConfirmed} onChange={event => setDeleteConfirmed(event.target.checked)} /> ¿Estás seguro de la eliminación?</label><footer><button type="button" onClick={() => setDeleteLevel("")} disabled={busy}>Cancelar</button><button type="button" className="admin_danger_button" disabled={busy || deleteConfirmation !== deleteLevel || !deleteConfirmed} onClick={removeLevel}>Eliminar nivel</button></footer></section></div>}</>;
+    </form></div>}{editingUnit && <UnitEditor unit={editingUnit} units={data.units} unitTypes={data.unit_types} sensitivities={data.sensitivity_levels} onSave={editUnit} onClose={() => setEditingUnit(null)} />}{moduleRole && <RoleModuleAccessEditor role={moduleRole} onSave={saveModuleAccess} onClose={() => setModuleRole(null)} />}{editingRole && <RoleEditor role={editingRole} levels={levels} onSave={editRole} onClose={() => setEditingRole(null)} />}{showRoleMfa && <div className="admin_modal_backdrop"><form className="admin_delete_level admin_mfa_form" role="dialog" aria-label="Verificación MFA" aria-modal="true" onSubmit={unlockRoleActions}><h3>Verificación MFA</h3><p>Ingresa el código de tu aplicación autenticadora.</p><input type="password" aria-label="Código MFA" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required /><footer><button type="button" onClick={closeMfa} disabled={busy}>Cancelar</button><button className="admin_primary" disabled={busy} type="submit">Verificar</button></footer></form></div>}{deleteUnitTarget && <div className="admin_modal_backdrop"><section className="admin_delete_level" role="dialog" aria-modal="true"><h3>Eliminar unidad</h3><p>Solo pueden eliminarse unidades vacías. Reubica antes sus subunidades y plazas.</p><p>Para continuar, escribe <strong>{deleteUnitTarget.name}</strong>:</p><input value={unitDeleteConfirmation} onChange={event => setUnitDeleteConfirmation(event.target.value)} placeholder={deleteUnitTarget.name} autoFocus /><label className="admin_confirm_check"><input type="checkbox" checked={unitDeleteConfirmed} onChange={event => setUnitDeleteConfirmed(event.target.checked)} /> Confirmo que deseo eliminar esta unidad vacía.</label><footer><button type="button" onClick={() => setDeleteUnitTarget(null)} disabled={busy}>Cancelar</button><button type="button" className="admin_danger_button" disabled={busy || unitDeleteConfirmation !== deleteUnitTarget.name || !unitDeleteConfirmed} onClick={removeUnit}>Eliminar unidad</button></footer></section></div>}{deleteRoleTarget && <div className="admin_modal_backdrop"><section className="admin_delete_level" role="dialog" aria-modal="true"><h3>Eliminar cargo</h3><p>Para eliminar, escribe el cargo seleccionado:</p><input value={roleDeleteConfirmation} onChange={event => setRoleDeleteConfirmation(event.target.value)} placeholder={deleteRoleTarget.title} autoFocus /><label className="admin_confirm_check"><input type="checkbox" checked={roleDeleteConfirmed} onChange={event => setRoleDeleteConfirmed(event.target.checked)} /> ¿Estás seguro de la eliminación?</label><footer><button type="button" onClick={() => setDeleteRoleTarget(null)} disabled={busy}>Cancelar</button><button type="button" className="admin_danger_button" disabled={busy || roleDeleteConfirmation !== deleteRoleTarget.title || !roleDeleteConfirmed} onClick={removeRole}>Eliminar cargo</button></footer></section></div>}{deleteOptionTarget && <div className="admin_modal_backdrop"><section className="admin_delete_level" role="dialog" aria-modal="true"><h3>Eliminar opción</h3><p>Para eliminar, escribe la opción seleccionada:</p><input value={optionDeleteConfirmation} onChange={event => setOptionDeleteConfirmation(event.target.value)} placeholder={deleteOptionTarget.option.value} autoFocus /><label className="admin_confirm_check"><input type="checkbox" checked={optionDeleteConfirmed} onChange={event => setOptionDeleteConfirmed(event.target.checked)} /> ¿Estás seguro de la eliminación?</label><footer><button type="button" onClick={() => setDeleteOptionTarget(null)} disabled={busy}>Cancelar</button><button type="button" className="admin_danger_button" disabled={busy || optionDeleteConfirmation !== deleteOptionTarget.option.value || !optionDeleteConfirmed} onClick={removeOption}>Eliminar opción</button></footer></section></div>}{deleteLevel && <div className="admin_modal_backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setDeleteLevel(""); }}><section className="admin_delete_level" role="dialog" aria-modal="true" aria-labelledby="delete_level_title"><h3 id="delete_level_title">Eliminar nivel</h3><p>Para eliminar, escribe el nivel seleccionado:</p><input value={deleteConfirmation} onChange={event => setDeleteConfirmation(event.target.value)} placeholder={deleteLevel} autoFocus /><label className="admin_confirm_check"><input type="checkbox" checked={deleteConfirmed} onChange={event => setDeleteConfirmed(event.target.checked)} /> ¿Estás seguro de la eliminación?</label><footer><button type="button" onClick={() => setDeleteLevel("")} disabled={busy}>Cancelar</button><button type="button" className="admin_danger_button" disabled={busy || deleteConfirmation !== deleteLevel || !deleteConfirmed} onClick={removeLevel}>Eliminar nivel</button></footer></section></div>}</>;
 }
 
 function ReportingEditor({position, positions, actionsUnlocked, onClose, onSaved}) {
@@ -1038,7 +1037,7 @@ function ReportingEditor({position, positions, actionsUnlocked, onClose, onSaved
     </div>;
 }
 
-function OrganizationStructure({ data, actionsUnlocked, onUnlock, onCreate, onEditUnit, onDeleteUnit, setData, setNotice }) {
+function OrganizationStructure({ chart, employees, initialPosition, onEmployee, onUnit, unitFocus, data, actionsUnlocked, onUnlock, onCreate, onEditUnit, onDeleteUnit, setData, setNotice }) {
     const [editingPosition, setEditingPosition] = useState(null);
     function reportingSaved(manager) {
         setData(current => ({...current, positions: current.positions.map(row =>
@@ -1046,44 +1045,67 @@ function OrganizationStructure({ data, actionsUnlocked, onUnlock, onCreate, onEd
         setEditingPosition(null);
         setNotice("Jefatura actualizada. El cambio quedó registrado en auditoría.");
     }
-    const roots = data.units.filter(unit => !unit.parent_unit || !data.units.some(row => String(row.id) === String(unit.parent_unit)));
-    const [expanded, setExpanded] = useState(() => new Set(roots.map(unit => String(unit.id))));
+    const {nodes, roots} = useMemo(() => hierarchy(data.units, "parent_unit"), [data.units]);
+    const [expanded, setExpanded] = useState(() => new Set(roots.map(node => node.id)));
     const [query, setQuery] = useState(""), [status, setStatus] = useState("all"), [sensitivity, setSensitivityFilter] = useState("");
-    const normalized = query.trim().toLocaleLowerCase("es");
-    const positionsFor = unit => data.positions.filter(position => String(position.unit) === String(unit.id) && (status === "all" || status === "occupied" && position.occupied || status === "vacant" && !position.occupied));
-    const childrenFor = unit => data.units.filter(child => String(child.parent_unit) === String(unit.id));
-    const matches = unit => (!sensitivity || unit.sensitivity_level === sensitivity) && (!normalized || unit.name.toLocaleLowerCase("es").includes(normalized) || positionsFor(unit).some(position => `${position.role_title} ${position.occupant_name || "vacante"}`.toLocaleLowerCase("es").includes(normalized)) || childrenFor(unit).some(matches));
+    const [focus, setFocus] = useState(unitFocus);
+    const sectionPanel = useRef(null);
+    useEffect(() => {
+        if (unitFocus) {
+            sectionPanel.current?.focus({preventScroll:true});
+            sectionPanel.current?.scrollIntoView({block:"nearest"});
+        }
+    }, [unitFocus]);
+    const normalized = searchKey(query);
+    const filtering = Boolean(normalized || status !== "all" || sensitivity || focus);
+    const positionsFor = unit => data.positions.filter(position => String(position.unit) === String(unit.id)
+        && (status === "all" || position.occupied === (status === "occupied"))
+        && (!sensitivity || sensitivity === unit.sensitivity_level)
+        && (!focus || focus === String(unit.id))
+        && searchKey([unit.name, position.role_title, position.occupant_name || "vacante"].join(" ")).includes(normalized));
+    const {visible} = filterHierarchy(nodes, unit =>
+        (!focus || focus === String(unit.id)) && (!sensitivity || sensitivity === unit.sensitivity_level)
+        && ((status === "all" && searchKey(unit.name).includes(normalized)) || positionsFor(unit).length > 0));
     const togglePosition = async position => {
         if (position.is_protected) return setNotice("La plaza del propietario está protegida y no admite modificaciones.", true);
-        if (!actionsUnlocked) return onUnlock();
         const reason = await askText(`Motivo para ${position.is_open ? "cerrar" : "abrir"} la plaza`, "", 8); if (!reason) return;
         try { await adminApi.updatePosition(position.id, { is_open: !position.is_open, reason }); setData(await adminApi.organization()); setNotice("Disponibilidad de la plaza actualizada."); } catch (error) { setNotice(error.message, true); }
     };
-    function UnitNode({ unit, depth = 0 }) {
-        if (!matches(unit)) return null;
-        const children = childrenFor(unit), positions = positionsFor(unit), open = expanded.has(String(unit.id)) || Boolean(normalized);
-        return <div className="admin_org_branch" style={{ "--tree-depth": depth }}><article className="admin_org_unit"><button className="admin_org_expand" type="button" aria-expanded={open} onClick={() => setExpanded(current => { const next = new Set(current); open ? next.delete(String(unit.id)) : next.add(String(unit.id)); return next; })}><ChevronDown size={17} /></button><Building2 size={19} /><div><strong>{unit.name}</strong><span>{unit.unit_type} · sensibilidad {unit.sensitivity_level}</span></div><span className="admin_org_count">{unit.is_control_plane ? "Estructural" : `${positions.length} plazas`}</span><WidgetMenu>{close => <><button type="button" onClick={() => { onCreate("unit", unit.id); close(); }}>Agregar subunidad</button><button type="button" onClick={() => { onCreate("position", unit.id); close(); }}>Agregar plaza</button><button type="button" onClick={() => { actionsUnlocked ? onEditUnit(unit) : onUnlock(); close(); }}>{unit.is_control_plane ? "Editar unidad" : "Editar o mover"}</button>{!unit.is_control_plane && <button className="is_danger" type="button" onClick={() => { actionsUnlocked ? onDeleteUnit(unit) : onUnlock(); close(); }}>Eliminar unidad</button>}</>}</WidgetMenu></article>{open && <div className="admin_org_children">{positions.map(position => { const manager = data.positions.find(row => String(row.id) === String(position.reports_to_position)); return <article className={`admin_org_position ${position.is_protected ? "is_protected" : ""}`} key={position.id}><span className={`admin_position_state ${position.occupied ? "is_occupied" : ""}`} /><div><strong>{position.role_title}</strong><span>{position.occupant_name || "Plaza vacante"}{manager ? ` · reporta a ${positionLabel(manager)}` : ""}</span></div><span className={`admin_status ${position.is_protected || position.is_open ? "is_active" : ""}`}>{position.is_protected ? "Protegida" : position.is_open ? "Abierta" : "Cerrada"}</span>{!position.is_protected && <WidgetMenu>{close => <><button type="button" onClick={() => { setEditingPosition(position); close(); }}>Cambiar jefatura</button><button type="button" onClick={() => { togglePosition(position); close(); }}>{position.is_open ? "Cerrar plaza" : "Abrir plaza"}</button></>}</WidgetMenu>}</article>; })}{children.map(child => <UnitNode unit={child} depth={depth + 1} key={child.id} />)}</div>}</div>;
+    function unitNode(node) {
+        if (!visible.has(node.id)) return null;
+        const unit = node.row, children = node.children, positions = positionsFor(unit);
+        const open = expanded.has(node.id) || filtering;
+        return <div key={node.id} className="admin_org_branch"><article className="admin_org_unit"><button className="admin_org_expand" aria-label={unit.name} disabled={filtering} type="button" aria-expanded={open} onClick={() => setExpanded(current => { const next = new Set(current); open ? next.delete(String(unit.id)) : next.add(String(unit.id)); return next; })}><ChevronDown size={17} /></button><Building2 size={19} /><div><strong>{unit.name}</strong><span>{unit.unit_type} · sensibilidad {unit.sensitivity_level}</span></div><span className="admin_org_count">{unit.is_control_plane ? "Estructural" : `${positions.length} plazas`}</span><WidgetMenu label={"Opciones de " + unit.name}>{close => <><button type="button" onClick={() => { onCreate("unit", unit.id); close(); }}>Agregar subunidad</button><button type="button" onClick={() => { onCreate("position", unit.id); close(); }}>Agregar plaza</button><button type="button" onClick={() => { actionsUnlocked ? onEditUnit(unit) : onUnlock(() => onEditUnit(unit)); close(); }}>{unit.is_control_plane ? "Editar unidad" : "Editar o mover"}</button>{!unit.is_control_plane && <button className="is_danger" type="button" onClick={() => { actionsUnlocked ? onDeleteUnit(unit) : onUnlock(() => onDeleteUnit(unit)); close(); }}>Eliminar unidad</button>}</>}</WidgetMenu></article>{open && <div className="admin_org_children">{positions.map(position => { const manager = data.positions.find(row => String(row.id) === String(position.reports_to_position)); return <article className={`admin_org_position ${position.is_protected ? "is_protected" : ""}`} key={position.id}><span className={`admin_position_state ${position.occupied ? "is_occupied" : ""}`} /><div><strong>{position.role_title}</strong><span>{position.occupant_name || "Plaza vacante"}{manager ? ` · reporta a ${positionLabel(manager)}` : ""}</span></div><span className={`admin_status ${position.is_protected || position.is_open ? "is_active" : ""}`}>{position.is_protected ? "Protegida" : position.is_open ? "Abierta" : "Cerrada"}</span>{!position.is_protected && <WidgetMenu label={"Opciones de " + positionLabel(position)}>{close => <><button type="button" onClick={() => { setEditingPosition(position); close(); }}>Cambiar jefatura</button><button type="button" onClick={() => { actionsUnlocked ? togglePosition(position) : onUnlock(() => togglePosition(position)); close(); }}>{position.is_open ? "Cerrar plaza" : "Abrir plaza"}</button></>}</WidgetMenu>}</article>; })}{children.map(child => unitNode(child))}</div>}</div>;
     }
-    return <section className="admin_org_structure">
+    return <section ref={sectionPanel} tabIndex={-1} className="admin_org_structure">
         {editingPosition && <ReportingEditor position={editingPosition} positions={data.positions} actionsUnlocked={actionsUnlocked}
             onClose={() => setEditingPosition(null)} onSaved={reportingSaved} />}
-        <div className="admin_org_filters"><label><Search size={17} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar unidad, cargo o empleado" /></label><AdminSelect label="Estado" value={status} onValueChange={setStatus} options={[{ value: "all", label: "Todas las plazas" }, { value: "occupied", label: "Ocupadas" }, { value: "vacant", label: "Vacantes" }]} /><AdminSelect label="Sensibilidad" value={sensitivity} onValueChange={setSensitivityFilter} options={[{ value: "", label: "Toda sensibilidad" }, ...data.sensitivity_levels.map(row => ({ value: row.value, label: row.value }))]} /></div><div className="admin_org_tree">{roots.map(unit => <UnitNode unit={unit} key={unit.id} />)}{!roots.some(matches) && <p className="admin_empty">No se encontraron resultados.</p>}</div></section>;
+        {chart ? <OrganizationChart data={data} employees={employees} initialPosition={initialPosition}
+            onEmployee={onEmployee} onEdit={setEditingPosition} onUnit={onUnit} /> : <>
+        {focus && <button className="org_reset" type="button" onClick={() => {setFocus(""); setQuery(""); setStatus("all"); setSensitivityFilter("");}}>Ver todas las unidades</button>}
+        <div className="admin_org_filters"><label><Search size={17} /><input value={query} onChange={event => setQuery(event.target.value)} type="search" aria-label="Buscar unidad, cargo o empleado" placeholder="Buscar unidad, cargo o empleado" /></label><AdminSelect label="Estado" value={status} onValueChange={setStatus} options={[{ value: "all", label: "Todas las plazas" }, { value: "occupied", label: "Ocupadas" }, { value: "vacant", label: "Vacantes" }]} /><AdminSelect label="Sensibilidad" value={sensitivity} onValueChange={setSensitivityFilter} options={[{ value: "", label: "Toda sensibilidad" }, ...data.sensitivity_levels.map(row => ({ value: row.value, label: row.value }))]} /></div><div className="admin_org_tree">{roots.map(node => unitNode(node))}{!visible.size && <p className="admin_empty">No se encontraron resultados.</p>}</div></>}</section>;
 }
 
 function OrganizationCatalog({ data, actionsUnlocked, onUnlock, onCreate, onEditRole, onDeleteRole, onManageOption, onModuleAccess }) {
-    const [query, setQuery] = useState(""); const filtered = data.roles.filter(role => `${role.title} ${role.level || ""}`.toLocaleLowerCase("es").includes(query.toLocaleLowerCase("es")));
+    const [query, setQuery] = useState(""); const filtered = data.roles.filter(role => searchKey([role.title, role.level].join(" ")).includes(searchKey(query)));
     const optionPanel = (title, kind, options) => <section className="admin_catalog_card"><header><div><span className="admin_eyebrow">CATÁLOGO</span><h3>{title}</h3></div><button type="button" onClick={() => onManageOption("add", kind, "", () => {})}><Plus size={16} /> Agregar</button></header><div className="admin_catalog_chips">{options.map(option => <span key={option.id}>{option.value}{actionsUnlocked && <button type="button" aria-label={`Editar ${option.value}`} onClick={() => onManageOption("edit", kind, option.value, () => {})}><Pencil size={13} /></button>}</span>)}</div></section>;
-    return <div className="admin_catalog_workspace"><section className="admin_catalog_roles"><header><div><span className="admin_eyebrow">CARGOS</span><h2>Catálogo de cargos</h2></div><button className="admin_primary" type="button" onClick={() => onCreate("role")}><Plus size={16} /> Nuevo cargo</button></header><label className="admin_catalog_search"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar cargo o nivel" /></label><div>{filtered.map(role => <article key={role.id}><div><strong>{role.title}</strong><span>{role.level || "Sin nivel"}</span><TaskText value={role.description || "Sin descripción"} /></div><WidgetMenu>{close => <><button type="button" onClick={() => { actionsUnlocked ? onEditRole(role) : onUnlock(); close(); }}>Editar</button>{onModuleAccess && !role.owner_protected && <button type="button" onClick={() => { actionsUnlocked ? onModuleAccess(role) : onUnlock(); close(); }}>Acceso a Administración y Permisos</button>}<button className="is_danger" type="button" onClick={() => { actionsUnlocked ? onDeleteRole(role) : onUnlock(); close(); }}>Eliminar</button></>}</WidgetMenu></article>)}</div></section><div className="admin_catalog_side">{optionPanel("Tipos de unidad", "unit_type", data.unit_types)}{optionPanel("Sensibilidades", "sensitivity", data.sensitivity_levels)}<section className="admin_catalog_card"><header><div><span className="admin_eyebrow">CATÁLOGO</span><h3>Niveles de cargo</h3></div></header><div className="admin_catalog_chips">{data.role_levels.map(option => <span key={option.id}>{option.value}</span>)}</div></section></div></div>;
+    return <div className="admin_catalog_workspace"><section className="admin_catalog_roles"><header><div><span className="admin_eyebrow">CARGOS</span><h2>Catálogo de cargos</h2></div><button className="admin_primary" type="button" onClick={() => onCreate("role")}><Plus size={16} /> Nuevo cargo</button></header><label className="admin_catalog_search"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} aria-label="Buscar cargo o nivel" type="search" placeholder="Buscar cargo o nivel" /></label><div>{!filtered.length && <p role="status">No se encontraron cargos.</p>}{filtered.map(role => <article key={role.id}><div><strong>{role.title}</strong><span>{role.level || "Sin nivel"}</span><TaskText value={role.description || "Sin descripción"} /></div><WidgetMenu label={"Opciones de " + role.title}>{close => <><button type="button" onClick={() => { actionsUnlocked ? onEditRole(role) : onUnlock(() => onEditRole(role)); close(); }}>Editar</button>{onModuleAccess && !role.owner_protected && <button type="button" onClick={() => { actionsUnlocked ? onModuleAccess(role) : onUnlock(() => onModuleAccess(role)); close(); }}>Acceso a Administración y Permisos</button>}<button className="is_danger" type="button" onClick={() => { actionsUnlocked ? onDeleteRole(role) : onUnlock(() => onDeleteRole(role)); close(); }}>Eliminar</button></>}</WidgetMenu></article>)}</div></section><div className="admin_catalog_side">{optionPanel("Tipos de unidad", "unit_type", data.unit_types)}{optionPanel("Sensibilidades", "sensitivity", data.sensitivity_levels)}<section className="admin_catalog_card"><header><div><span className="admin_eyebrow">CATÁLOGO</span><h3>Niveles de cargo</h3></div></header><div className="admin_catalog_chips">{data.role_levels.map(option => <span key={option.id}>{option.value}</span>)}</div></section></div></div>;
 }
 
-function Organization({ data }) {
+function Organization({ data, ...props }) {
     const core = useCore();
-    return <OrganizationManager data={data} isOwner={Boolean(core.account?.is_superuser)} refreshDirectory={core.refreshDirectory} />;
+    return <OrganizationManager {...props} data={data} isOwner={Boolean(core.account?.is_superuser)} refreshDirectory={core.refreshDirectory} />;
 }
 
 export default function AdministrationModule() {
     const core = useCore();
     const [active, setActive] = useState("dashboard");
+    const compact = useMediaQuery("(max-width: 767px)");
+    const [target, setTarget] = useState({});
+    function navigateTo(view, context = {}) {
+        setTarget(context);
+        setActive(view);
+    }
     const cacheScope = moduleScope(core);
     const [data, setData] = useState(() => moduleCache.read(cacheScope, "administration"));
     const [refreshing, setRefreshing] = useState(false);
@@ -1093,14 +1115,21 @@ export default function AdministrationModule() {
     const generation = useRef(0);
     const setNotice = (message, isError = false) => { setNoticeState({ message, isError }); setTimeout(() => setNoticeState(null), 6000); };
     const moduleAllowed = Boolean(core.activeUnit?.is_control_plane && (core.account?.is_superuser || core.activeAssignment?.administration_enabled));
-    async function load() { const gen = ++generation.current, cacheGeneration = moduleCache.generation; if (core.securityUncertain || !moduleAllowed) return; setError(""); setRefreshing(true); try { const [dashboard, employees, organization] = await Promise.all([adminApi.dashboard(), adminApi.employees(), adminApi.organization()]); if (gen === generation.current) {const next = { dashboard, employees, audit: null, organization }; setData(current => ({...next, audit: current?.audit || null})); moduleCache.write(cacheScope, "administration", next, cacheGeneration);} } catch (loadError) { if (gen === generation.current) {setError(loadError.message); if ([401, 403].includes(loadError.status)) {moduleCache.invalidate(cacheScope); setData(null);}} } finally {if (gen === generation.current) setRefreshing(false);} }
+    const organizationRevision = useRef(0);
+    function updateOrganization(next) {
+        moduleCache.invalidate(cacheScope, "administration");
+        organizationRevision.current++;
+        setData(current => current && ({...current, audit: null,
+            organization: typeof next === "function" ? next(current.organization) : next}));
+    }
+    async function load() { const gen = ++generation.current, cacheGeneration = moduleCache.generation, revision = organizationRevision.current; if (core.securityUncertain || !moduleAllowed) return; setError(""); setRefreshing(true); try { const [dashboard, employees, organization] = await Promise.all([adminApi.dashboard(), adminApi.employees(), adminApi.organization()]); if (gen === generation.current) {const next = { dashboard, employees, audit: null, organization }; setData(current => ({...next, organization: current && revision !== organizationRevision.current ? current.organization : organization, audit: current?.audit || null})); moduleCache.write(cacheScope, "administration", next, cacheGeneration);} } catch (loadError) { if (gen === generation.current) {setError(loadError.message); if ([401, 403].includes(loadError.status)) {moduleCache.invalidate(cacheScope); setData(null);}} } finally {if (gen === generation.current) setRefreshing(false);} }
     async function loadAudit(page = 1) { const gen = generation.current, cacheGeneration = moduleCache.generation, key = `administration:audit:${page}`; if (core.securityUncertain || !moduleAllowed) return; const saved = moduleCache.read(cacheScope, key); if (saved) setData(current => current ? {...current, audit: saved} : current); setAuditLoading(true); try { const audit = await adminApi.auditEvents(page); if (gen === generation.current) {const value = {...audit, page}; setData(current => current ? {...current, audit: value} : current); moduleCache.write(cacheScope, key, value, cacheGeneration);} } catch (loadError) { if (gen === generation.current) setNotice(loadError.message, true); } finally { if (gen === generation.current) setAuditLoading(false); } }
     useEffect(() => { setData(core.securityUncertain || !moduleAllowed ? null : moduleCache.read(cacheScope, "administration")); setAuditLoading(false); load(); const stop = backgroundRefresh(load, {interval: 300000}); return () => { generation.current++; stop(); }; }, [core.authorizationRevision, core.securityUncertain, core.activeAssignment?.id, moduleAllowed]);
     useEffect(() => { if (active === "audit" && data && !data.audit && !auditLoading) loadAudit(); }, [active, data?.audit]);
     useEffect(() => {
         const navigate = event => {
             if (event.detail?.module !== "administration") return;
-            if (tabs.some(([id]) => id === event.detail.view)) setActive(event.detail.view);
+            if (tabs.some(([id]) => id === event.detail.view)) navigateTo(event.detail.view);
         };
         globalThis.addEventListener("bold:global-search:navigate", navigate);
         return () => globalThis.removeEventListener("bold:global-search:navigate", navigate);
@@ -1110,5 +1139,10 @@ export default function AdministrationModule() {
     if (!core.activeUnit?.is_control_plane) return <div className="admin_state"><p>El módulo Administrativo está reservado a la unidad de Dirección.</p></div>;
     if (!core.account?.is_superuser && !core.activeAssignment?.administration_enabled) return <div className="admin_state"><p>Tu cargo no está autorizado para administrar la aplicación.</p></div>;
     if (!data) return <><BackgroundSyncNotice active={refreshing} label="Actualizando administración…" />{error ? <Loading error={error} onRetry={load} /> : <section className="administration_module" aria-busy="true" />}</>;
-    return <section className="administration_module"><BackgroundSyncNotice active={refreshing || auditLoading} label="Actualizando administración…" /><header className="admin_module_header"><div><h1>{title}</h1><p>Vista global, cuentas, seguridad y trazabilidad organizacional.</p></div><nav>{tabs.map(([id, label, Icon]) => <button className={active === id ? "is_active" : ""} type="button" key={id} onClick={() => setActive(id)}><Icon size={16} />{label}</button>)}</nav></header>{notice && <p className={`admin_notice ${notice.isError ? "is_error" : ""}`} role={notice.isError ? "alert" : "status"}>{notice.message}</p>}{active === "dashboard" && <Dashboard data={data.dashboard} setNotice={setNotice} />}{active === "employees" && <Employees rows={data.employees} organization={data.organization} reload={load} refreshDirectory={core.refreshDirectory} setNotice={setNotice} temporaryPasswordEnabled={Boolean(data.dashboard.features?.temporary_password_provisioning)} />}{active === "audit" && (data.audit ? <Audit page={data.audit} onPage={loadAudit} /> : <div aria-busy="true" />)}{active === "organization" && <Organization data={data.organization} />}{active === "connectors" && <Connectors />}</section>;
+    return <section className="administration_module"><BackgroundSyncNotice active={refreshing || auditLoading} label="Actualizando administración…" /><header className="admin_module_header"><div><h1>{compact ? "Administración" : title}</h1>{!compact && <p>{active === "organization" ? "Organigrama, unidades, plazas y cargos" : active === "employees" ? "Asignaciones, traslados y seguridad de las cuentas" : "Vista global, cuentas, seguridad y trazabilidad organizacional."}</p>}</div><nav aria-label="Administración">{compact
+        ? <AdminSelect label="Sección de Administración" value={active} onValueChange={id => navigateTo(id)}
+            options={tabs.map(([value,label]) => ({value,label}))} />
+        : tabs.map(([id, label, Icon]) => <button className={active === id ? "is_active" : ""} type="button" key={id} aria-current={active === id ? "page" : undefined} onClick={() => navigateTo(id)}><Icon size={16} />{label}</button>)}</nav></header>{notice && <p className={`admin_notice ${notice.isError ? "is_error" : ""}`} role={notice.isError ? "alert" : "status"}>{notice.message}</p>}{active === "dashboard" && <Dashboard data={data.dashboard} setNotice={setNotice} />}{active === "employees" && <Employees initialEmployee={target.employee} onPosition={position => navigateTo("organization", {position})} rows={data.employees} organization={data.organization} reload={load} refreshDirectory={core.refreshDirectory} setNotice={setNotice} temporaryPasswordEnabled={Boolean(data.dashboard.features?.temporary_password_provisioning)} />}{active === "audit" && (data.audit ? <Audit page={data.audit} onPage={loadAudit} /> : <div aria-busy="true" />)}{active === "organization" && <Organization key={cacheScope} data={data.organization} employees={data.employees}
+        initialPosition={target.position} onEmployee={employee => navigateTo("employees", {employee})}
+        onChange={updateOrganization} />}{active === "connectors" && <Connectors />}</section>;
 }

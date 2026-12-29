@@ -1,3 +1,5 @@
+@import "./organization.css";
+
 /* Administración: paneles, organización, catálogos, auditoría y conectores. */
 .administration_module {
     min-height: 100%;
@@ -2638,79 +2640,6 @@
 .admin_reporting_field {
     display: grid;
     gap: 6px;
-}
-
-.admin_reporting {
-    position: relative;
-    min-width: 0;
-}
-
-.admin_reporting > summary {
-    list-style: none;
-}
-
-.admin_reporting > summary::-webkit-details-marker {
-    display: none;
-}
-
-.admin_reporting > summary:focus-visible {
-    outline: 2px solid var(--bold_red, #ef1f2d);
-    outline-offset: 2px;
-}
-
-.admin_reporting[open] > summary {
-    border-color: var(--bold_red, #ef1f2d) !important;
-    box-shadow: 0 0 0 3px rgb(239 31 45 / 12%) !important;
-}
-
-.admin_reporting[open] > summary svg {
-    transform: rotate(180deg);
-}
-
-.admin_reporting_menu {
-    position: absolute;
-    top: calc(100% + 7px);
-    right: 0;
-    z-index: 70;
-    display: grid;
-    width: max(100%, 340px);
-    gap: 10px;
-    padding: 12px;
-    border: 1px solid var(--bold_line, #dce2ea);
-    border-radius: 11px;
-    background: var(--bold_elevated, #fff);
-    box-shadow: 0 18px 42px rgb(15 23 42 / 18%);
-    animation: admin_select_open 190ms cubic-bezier(.2, .8, .2, 1) backwards;
-}
-
-.admin_reporting_menu label {
-    min-width: 0;
-}
-
-.admin_reporting_menu .admin_select {
-    min-width: 0;
-}
-
-.admin_reporting_menu :is(.admin_reporting_none, .admin_reporting_done) {
-    width: 100%;
-    text-align: left;
-}
-
-.admin_reporting input[type="hidden"] {
-    display: none;
-}
-
-.theme_dark .admin_reporting_menu {
-    background: var(--bold_elevated);
-    color: var(--bold_text);
-    box-shadow: 0 20px 46px rgb(0 0 0 / 35%);
-}
-
-@media (prefers-reduced-motion: reduce) {
-
-    .admin_reporting_menu {
-        animation: none;
-    }
 }
 
 .administration_module :is(.admin_panel, .admin_metric_card, .admin_module_card, .admin_employee_detail, .admin_form) {

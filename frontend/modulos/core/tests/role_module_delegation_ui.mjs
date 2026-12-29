@@ -7,7 +7,7 @@ import { createServer } from "vite";
 
 const { JSDOM } = await import(pathToFileURL(path.join(os.tmpdir(), "bold-ui-check/node_modules/jsdom/lib/api.js")));
 const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost:5174" });
-for (const key of ["window", "document", "navigator", "localStorage", "sessionStorage", "HTMLElement", "FormData", "MutationObserver", "Element", "HTMLInputElement", "HTMLSelectElement"]) {
+for (const key of ["window", "document", "navigator", "localStorage", "sessionStorage", "HTMLElement", "FormData", "MutationObserver", "DOMParser", "Node", "NodeFilter", "Range", "getComputedStyle", "Element", "HTMLInputElement", "HTMLSelectElement"]) {
     Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
 }
 window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
@@ -20,7 +20,7 @@ globalThis.setTimeout = (callback, delay, ...args) => {
 const React = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: Swal } = await import("sweetalert2");
-const server = await createServer({ cacheDir: path.join(os.tmpdir(), "bold-role-delegation-ui-vite"), server: { middlewareMode: true }, appType: "custom" });
+const server = await createServer({ cacheDir: path.join(os.tmpdir(), "bold-role-delegation-ui-vite"), server: { middlewareMode: true, hmr: false }, appType: "custom" });
 const load = file => server.ssrLoadModule(`/@fs/${path.resolve(file).replaceAll("\\", "/")}`);
 const { OrganizationManager } = await load("../administrativo/admin_module.jsx");
 const { adminApi } = await load("../administrativo/admin_api.js");
@@ -44,7 +44,7 @@ const accessLabel = "Acceso a Administración y Permisos";
 try {
     root.render(React.createElement(OrganizationManager, { data, isOwner: true, refreshDirectory: async () => { refreshed++; } }));
     await settle();
-    await click(button("Catálogos"));
+    await click(button("Cargos y catálogos"));
     await click(document.querySelector(".admin_catalog_roles article .admin_widget_trigger"));
     await click(button(accessLabel));
     assert.ok(document.querySelector(".admin_delete_level"), "Owner must unlock with MFA first");
@@ -53,8 +53,6 @@ try {
     document.querySelector(".admin_delete_level").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
     await settle();
     assert.equal(mfaChecks, 1);
-    await click(document.querySelector(".admin_catalog_roles article .admin_widget_trigger"));
-    await click(button(accessLabel));
     const editor = document.querySelector(".admin_role_module_access");
     assert.ok(editor);
     editor.querySelector('[name="administration_enabled"]').checked = true;
@@ -70,7 +68,7 @@ try {
     assert.equal(button(accessLabel), undefined, "Owner role cannot be delegated or revoked");
     root.render(React.createElement(OrganizationManager, { key: "delegate", data, isOwner: false }));
     await settle();
-    await click(button("Catálogos"));
+    await click(button("Cargos y catálogos"));
     await click(document.querySelector(".admin_catalog_roles article .admin_widget_trigger"));
     assert.equal(button(accessLabel), undefined, "Delegates cannot configure module access");
     console.log("Role module delegation UI: MFA, independent toggles, refresh and owner-only visibility passed.");
@@ -78,3 +76,4 @@ try {
     root.unmount(); await server.close(); dom.window.close();
     globalThis.setTimeout = originalSetTimeout;
 }
+process.exit(0);

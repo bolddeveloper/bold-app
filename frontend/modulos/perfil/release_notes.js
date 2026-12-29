@@ -662,6 +662,21 @@ const vaultNote = {
 
 export const releaseNotes = [
     {
+        id: '2026-12-29-organigrama', date: '2026-12-29', category: 'Mejoras', icon: 'update',
+        title: 'Un organigrama para consultar y actualizar las jefaturas',
+        summary: 'Administración → Organización muestra las plazas y sus relaciones de reporte, incluidas las vacantes.',
+        sections: [
+            {title: 'Recorre la estructura de la empresa', items: [
+                'Busca por persona, cargo o unidad. Al filtrar, el árbol conserva las jefaturas para que puedas seguir cada rama.',
+                'Selecciona una plaza para consultar a quién reporta, ver las plazas a su cargo y abrir la ficha del empleado. Desde la ficha también puedes localizar cada plaza en el árbol.',
+            ]},
+            {title: 'Gestiona la organización', items: [
+                'Usa Unidades y plazas para organizar los equipos y Cargos y catálogos para revisar los puestos y niveles.',
+                'Cambiar jefatura conserva los permisos, la verificación de seguridad, el motivo y la confirmación. Las plazas protegidas siguen bloqueadas.',
+            ]},
+        ],
+    },
+    {
         id: "2026-12-29-relevo-plaza", date: "2026-12-29", category: "Mejoras", icon: "update",
         title: "Entrega una plaza y su trabajo a otro empleado",
         summary: "En Administración → Empleados, abre la ficha del titular y elige Transferir a otro empleado junto al cargo.",

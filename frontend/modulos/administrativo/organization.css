@@ -1,0 +1,212 @@
+/* Organización y directorio comparten los colores del espacio de trabajo. */
+.administration_module {
+    --org-accent: #b32234;
+    --org-wash: color-mix(in srgb, var(--bold_red) 8%, var(--bold_surface));
+    --org-line: color-mix(in srgb, var(--bold_line) 72%, var(--bold_surface));
+}
+.theme_dark .administration_module { --org-accent: #ff9399; }
+.administration_module :is(.admin_organization_workspace,.admin_org_structure,.admin_directory,.admin_catalog_workspace,.admin_organization_drawer,.admin_form) {
+    min-width: 0;
+    color: var(--bold_text);
+}
+.administration_module :is(.admin_organization_workspace,.admin_org_structure,.admin_catalog_roles,.admin_org_tree,.admin_org_branch,.admin_org_children) {
+    grid-template-columns: minmax(0,1fr);
+}
+.administration_module .admin_organization_workspace { gap: 14px; container-type: inline-size; }
+.administration_module .admin_organization_toolbar { padding: 0; box-shadow: none; background: transparent; border: none; flex-wrap: wrap; }
+.administration_module .admin_organization_toolbar h2 { font-size: 17px; margin: 0; }
+.administration_module .admin_organization_workspace .admin_organization_toolbar { padding-block: 0; }
+.administration_module .admin_module_header nav button.is_active { --bold_red: #bc2232; }
+.administration_module .admin_module_header nav .admin_select { width: 100%; }
+.administration_module .admin_module_header nav .admin_select_trigger { justify-content: space-between; }
+.administration_module .admin_module_header { margin-bottom: 16px; padding-bottom: 14px; }
+.administration_module .admin_organization_workspace :is(.admin_organization_create,.admin_organization_tabs) { font-size: 14px; }
+.administration_module .admin_organization_tabs { flex-wrap: wrap; }
+.administration_module :is(.admin_organization_tabs,.admin_organization_create,.admin_module_header,.admin_directory,.admin_form,.admin_catalog_card,.admin_catalog_roles,.admin_delete_level,.org_chart,.admin_org_structure) button {
+    border-radius: 9px;
+    cursor: pointer;
+}
+.administration_module :is(.admin_organization_tabs,.admin_organization_create,.admin_module_header,.admin_directory,.admin_form,.admin_catalog_card,.admin_catalog_roles,.admin_delete_level,.org_chart,.admin_org_structure) button:disabled {
+    cursor: default;
+    opacity: .68;
+}
+.administration_module :is(.admin_organization_tabs,.admin_organization_create,.admin_directory,.admin_form,.admin_catalog_card,.admin_catalog_roles,.admin_org_structure) button:not(:disabled):not(.admin_primary):hover {
+    background-color: var(--bold_hover);
+    color: var(--bold_text);
+}
+.administration_module :is(.admin_organization_tabs button.is_active,.admin_employee_list button.is_selected,.admin_module_header button.is_active) {
+    background: var(--org-wash);
+    color: var(--org-accent);
+    border-color: var(--org-accent);
+}
+.administration_module :is(.admin_organization_workspace,.admin_form,.admin_directory,.admin_modal_backdrop) button.admin_primary {
+    background: #bc2232;
+    border-color: #bc2232;
+    color: white;
+}
+.administration_module button.admin_primary:not(:disabled):hover { background: #9a1927; }
+.administration_module :is(.admin_form,.admin_assignment_form,.admin_delete_level,.admin_offboarding) :is(input:not([type=checkbox]):not([type=radio]),textarea),
+.administration_module :is(.admin_directory_tools label,.admin_org_filters>label,.admin_catalog_search,.org_tools>label,.admin_select_trigger) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    min-height: 42px;
+    min-width: 0;
+    width: 100%;
+    color: var(--bold_text);
+    background: var(--bold_surface);
+    border: 1px solid var(--bold_line);
+    border-radius: 10px;
+    font: inherit;
+}
+.administration_module :is(.admin_org_filters,.admin_directory_tools,.admin_catalog_search,.org_tools) input[type=search] {
+    min-width: 0; width: 100%; border: none; outline: none; padding: 0; background: transparent; font: inherit; color: inherit;
+}
+.administration_module :is(.admin_organization_workspace,.admin_module_header,.admin_directory,.admin_form,.admin_modal_backdrop) :is(button,input:not([type=search]),textarea):focus-visible,
+.administration_module :is(.admin_directory_tools label,.admin_org_filters>label,.admin_catalog_search,.org_tools>label):focus-within {
+    outline: 2px solid var(--org-accent); outline-offset: 2px;
+}
+.administration_module :is(.admin_section_heading,.admin_position_row,.admin_directory_tools,.admin_widget_menu,.admin_org_unit,.admin_module_header nav) button { min-height: 38px; }
+.administration_module .admin_widget_trigger { min-width: 38px; }
+.administration_module .admin_position_row {
+    display: flex; flex-wrap: wrap; gap: 8px; padding: 12px;
+    border: 1px solid var(--org-line); background: var(--bold_surface_soft); border-radius: 12px;
+}
+.administration_module .admin_position_row + .admin_position_row { margin-top: 10px; }
+.administration_module .admin_employee_positions .admin_section_heading { margin-bottom: 10px; }
+.administration_module .admin_position_row p { flex: 1 0 100%; overflow-wrap: anywhere; }
+.administration_module .admin_position_row button,.administration_module .org_reset {
+    background: var(--bold_surface); color: var(--bold_text); padding: 8px 12px; border: 1px solid var(--bold_line);
+}
+.administration_module .admin_position_row .admin_release_position { margin-left: auto; color: var(--org-accent); }
+.administration_module .admin_directory>aside { align-self: start; }
+.administration_module .admin_employee_list button { white-space: normal; overflow-wrap: anywhere; padding: 12px; }
+.administration_module .admin_employee_list { padding: 6px; }
+.administration_module .admin_directory :is(main,.admin_employee_detail,.admin_employee_detail header>div,.admin_employee_list button) { min-width: 0; }
+.administration_module .admin_employee_detail header p { overflow-wrap: anywhere; }
+.administration_module .admin_org_branch { padding-left: 0; margin-left: 0; }
+.administration_module .admin_org_children { margin-left: 16px; padding-left: 10px; border-left: 1px solid var(--bold_line); }
+.administration_module .admin_org_branch::before { display: none; }
+.administration_module :is(.admin_org_unit,.admin_org_position,.admin_catalog_roles article) { overflow-wrap: anywhere; gap: 10px; }
+.administration_module .admin_org_position { margin-left: 0; background: var(--bold_surface); }
+.administration_module .admin_widget_popover { max-width: min(260px,72vw); }
+.administration_module .admin_org_expand { min-width: 38px; }
+.org_chart { --step: 32px; font-size: 14px; }
+.org_tools { display: grid; grid-template-columns: minmax(180px,1fr) minmax(0,24%) minmax(0,22%); gap: 10px; margin-bottom: 14px; }
+.org_board { display: grid; grid-template-columns: minmax(0,1fr) clamp(265px,31%,370px); gap: 16px; align-items: start; }
+.org_tree,.org_detail {
+    min-width: 0; background: var(--bold_surface); border: 1px solid var(--org-line);
+    border-radius: 16px; box-shadow: 0 3px 12px #17203308;
+}
+.org_tree>header,.org_detail header,.org_line,.org_meta,.org_chart button,.org_chart .org_total {
+    display: flex; align-items: center; gap: 10px;
+}
+.org_tree>header { justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid var(--org-line); font-size: 13px; }
+.org_chart button:not(.admin_select_trigger):not([role=option]) {
+    background: transparent; color: inherit; border: none; font: inherit; line-height: 1.4;
+    min-height: 38px; text-align: left; padding: 6px 9px; overflow-wrap: anywhere;
+}
+.org_chart svg { flex-shrink: 0; }
+.org_tree>header button { font-weight: 600; flex-shrink: 0; }
+.org_scroll { max-height: clamp(330px,58dvh,800px); overflow: auto; padding: 10px 14px 18px; }
+.org_scroll ul { list-style: none; margin: 0; padding: 0; }
+.org_scroll ul ul { margin-left: var(--indent); }
+.org_scroll li { position: relative; padding-top: 6px; }
+.org_scroll ul ul>li::before,.org_scroll ul ul>li>.org_line::before {
+    content: ""; position: absolute; left: calc(18px - var(--indent)); border-color: var(--bold_line); border-style: solid;
+}
+.org_scroll ul ul>li::before { top: -6px; bottom: 0; border-width: 0 0 0 1px; }
+.org_scroll ul ul>li:last-child::before { display: none; }
+.org_scroll ul ul>li>.org_line::before {
+    top: -6px; bottom: 50%; width: var(--indent); border-width: 0 0 1px 1px; border-bottom-left-radius: 10px;
+}
+.org_line { position: relative; gap: 4px; }
+.org_chart .org_line .org_fold,.org_joint { position: relative; flex: 0 0 36px; justify-content: center; background: var(--bold_surface); }
+.org_joint::after { content:""; display:block; height:7px; width:7px; margin:auto; border-radius:50%; background:var(--bold_line); }
+.org_chart .org_line button.org_card {
+    flex: 1; min-width: 0; padding: 10px 13px;
+    border: 1px solid var(--org-line); background: var(--bold_surface); border-radius: 12px;
+}
+.org_chart .org_line button.org_card[aria-pressed=true] {
+    background: var(--org-wash); border-color: var(--org-accent); box-shadow: inset 3px 0 var(--org-accent);
+}
+.org_path>.org_line .org_joint::after,.org_line:has([aria-pressed=true]) .org_joint::after { background: var(--org-accent); }
+.org_avatar,.org_total,.org_meta span {
+    display: inline-flex; justify-content: center; align-items: center; flex-shrink: 0;
+    background: var(--bold_surface_soft); border-radius: 99px; font-size: 12px; font-weight: 650;
+}
+.org_chart .org_avatar { width: 38px; height: 38px; overflow: hidden; color: var(--org-accent); background: var(--org-wash); }
+.org_avatar img { width: 100%; height: 100%; object-fit: cover; }
+.org_identity { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.org_identity span,.org_detail header span,.org_detail>span,.org_detail h4 { color: var(--bold_muted); font-size: 13px; }
+.org_identity em { color: var(--org-accent); }
+.org_chart .org_total,.org_meta span { gap: 5px; padding: 5px 9px; }
+.org_detail { padding: 18px; max-height: calc(clamp(330px,58dvh,800px) + 60px); overflow: auto; overflow-wrap: anywhere; }
+.org_detail .org_avatar { width: 48px; height: 48px; font-size: 16px; }
+.org_detail h3 { margin: 0 0 4px; font-size: 18px; }
+.org_meta { margin-top: 12px; }
+.org_detail h4 { margin: 16px 0 4px; font-weight: 600; }
+.org_chart .org_detail>button { width: 100%; justify-content: space-between; padding: 6px 0; }
+.org_chart .org_detail .org_back { display: none; }
+.administration_module .admin_organization_drawer>header { display: flex; justify-content: space-between; align-items: center; }
+.administration_module .admin_select_trigger { justify-content: space-between; }
+.administration_module .admin_select_trigger>span { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.administration_module .admin_organization_drawer footer { flex-wrap: wrap; }
+.administration_module .admin_organization_drawer footer span { flex: 1 1 180px; font-size: 13px; }
+.administration_module :is(.admin_directory,.admin_organization_workspace,.admin_form,.admin_modal_backdrop) button.admin_primary {
+    --bold_red: #bc2232;
+    box-shadow: 0 3px 8px #b3223417;
+}
+.administration_module :is(.admin_directory,.admin_organization_workspace,.admin_form,.admin_modal_backdrop) button.admin_primary:not(:disabled):hover { --bold_red: #9a1927; }
+.org_commands { display:grid; gap: 8px; margin-top: 14px; border-block: 1px solid var(--org-line); padding-block: 14px; }
+.org_chart .org_commands button { justify-content: center; border: 1px solid var(--bold_line); font-weight: 600; min-height: 42px; }
+@container (max-width: 780px) {
+    .org_board { grid-template-columns: minmax(0,1fr); }
+    .org_tools { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .org_tools>label { grid-column: 1/-1; }
+    .org_chart { --step: 16px; }
+    .org_scroll { max-height: 39dvh; padding: 6px 8px 12px; }
+    .org_detail { max-height: none; }
+    .org_chart .org_detail .org_back { display: flex; color: var(--org-accent); margin-bottom: 6px; }
+    .admin_organization_workspace .admin_organization_tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .admin_organization_workspace .admin_organization_tabs button { margin: 0; justify-content: center; width: 100%; font-size: 13px; }
+    .admin_organization_workspace .admin_organization_create { display: flex; width: 100%; }
+    .admin_organization_workspace .admin_organization_create button { flex: 1; padding: 8px; justify-content: center; font-size: 13px; }
+    .admin_organization_workspace .admin_catalog_workspace,.admin_organization_workspace .admin_org_filters { grid-template-columns: minmax(0,1fr); }
+    .admin_organization_workspace .admin_org_children { margin-left: 4px; padding-left: 4px; }
+}
+@container (max-width: 500px) {
+    .org_chart { --step: 10px; }
+    .admin_organization_workspace .admin_organization_toolbar h2 { display: none; }
+    .admin_organization_workspace .admin_select_trigger { font-size: 14px; }
+    .admin_organization_workspace .admin_organization_tabs button { padding: 6px; }
+    .admin_organization_workspace .admin_organization_create button { min-height: 44px; }
+    .admin_organization_workspace .admin_organization_create svg { display:none; }
+    .org_chart .org_line button.org_card { padding: 9px; gap: 6px; }
+    .org_chart .org_line .org_fold { min-height: 44px; }
+    .org_line .org_avatar { display: none; }
+    .org_identity span { font-size: 12px; }
+    .org_tree>header { padding: 6px 9px; font-size: 12px; }
+    .admin_organization_workspace .admin_org_unit,.admin_organization_workspace .admin_org_position { padding: 8px; gap: 5px; }
+    .admin_organization_workspace .admin_org_unit>svg,.admin_organization_workspace .admin_org_count { display: none; }
+}
+@media (max-width: 767px) {
+    .administration_module .admin_directory { grid-template-columns: minmax(0,1fr); }
+    .administration_module .admin_employee_list { max-height: 30dvh; }
+    .administration_module .admin_employee_detail>header { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px; }
+    .administration_module .admin_employee_detail>header>.admin_status { justify-self: center; grid-row: 2; }
+    .administration_module .admin_employee_detail>header>div:nth-child(2) { grid-row: span 2; }
+    .administration_module .admin_employee_detail h2 { font-size: 19px; overflow-wrap: anywhere; }
+    .administration_module .admin_employee_detail header p { font-size: 14px; }
+    .administration_module .admin_detail_grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .administration_module .admin_organization_drawer>header { flex-direction: row; }
+    .administration_module .admin_organization_drawer footer .admin_primary { width: 100%; }
+    .administration_module .admin_module_header { margin-bottom: 14px; padding-bottom: 14px; gap: 8px; }
+    .administration_module .admin_module_header nav { display:block; padding:0; }
+    .administration_module .admin_module_header nav button { min-height:44px; }
+    .administration_module .admin_module_header h1 { font-size: 20px; }
+    .administration_module .admin_position_row button { flex: 1 0 100%; }
+    .administration_module .admin_assignment_form { grid-template-columns: minmax(0,1fr); }
+    .administration_module :is(.admin_directory,.admin_organization_workspace,.admin_form) :is(input,textarea) { font-size: 16px; }
+}
