@@ -662,6 +662,15 @@ const vaultNote = {
 
 export const releaseNotes = [
     {
+        id: "2026-12-29-relevo-plaza", date: "2026-12-29", category: "Mejoras", icon: "update",
+        title: "Entrega una plaza y su trabajo a otro empleado",
+        summary: "En Administración → Empleados, abre la ficha del titular y elige Transferir a otro empleado junto al cargo.",
+        sections: [
+            {title: "Antes de confirmar", items: ["Selecciona al nuevo titular y revisa los totales de tareas, proyectos, colaboraciones, membresías y etapas pendientes. Si el titular saliente queda sin plaza, verás un aviso. El relevo requiere un motivo y MFA."]},
+            {title: "Qué se conserva", items: ["La plaza mantiene su jefatura y sus responsabilidades. Ambos empleados conservan sus cuentas y sus demás cargos. La autoría histórica y los tableros personales permanecen con cada persona."]},
+        ],
+    },
+    {
         id: "2026-12-29-jefatura-plazas", date: "2026-12-29", category: "Mejoras", icon: "update",
         title: "Cambia la jefatura de una plaza existente",
         summary: "Desde Administración → Organización → Estructura, abre el menú de la plaza y elige Cambiar jefatura.",

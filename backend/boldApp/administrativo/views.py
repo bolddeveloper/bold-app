@@ -1,4 +1,5 @@
 from datetime import timedelta
+from hashlib import sha256
 
 from django.conf import settings
 from django.db.models.deletion import ProtectedError
@@ -20,7 +21,7 @@ from boldApp.core.models import AccessGrant, Employee, GrantAuthority, JobRole, 
 
 from .models import AdministrativeAction, OffboardingCase, OrganizationCatalogOption, SystemAuditEvent
 from .permissions import HasRecentOperatorMFA, IsAdministrationOperator, HasRecentOwnerMFA
-from boldApp.core.control_plane_roles import assert_role_manageable, assert_position_manageable
+from boldApp.core.control_plane_roles import assert_employee_manageable, assert_role_manageable, assert_position_manageable
 from .registry import administrative_modules
 from .serializers import (
     AdminEmployeeCreateSerializer,
@@ -32,6 +33,7 @@ from .serializers import (
     AdministrativeReasonSerializer,
     AssignmentCreateSerializer,
     AssignmentReleaseSerializer,
+    PositionHandoverSerializer,
     OffboardingCaseSerializer,
     OffboardingExecuteSerializer,
     JobRoleAdminSerializer,
@@ -44,7 +46,7 @@ from .serializers import (
 from .services import complete_administrative_action, create_administrative_action, fail_administrative_action, record_system_event
 
 
-SENSITIVE_EMPLOYEE_ACTIONS = {"assign_position", "release_position", "revoke_sessions", "reset_mfa", "send_password_reset", "set_temporary_password", "deactivate_account", "reactivate_account", "offboard"}
+SENSITIVE_EMPLOYEE_ACTIONS = {"assign_position", "release_position", "position_handover", "revoke_sessions", "reset_mfa", "send_password_reset", "set_temporary_password", "deactivate_account", "reactivate_account", "offboard"}
 
 DEFAULT_DASHBOARD_LAYOUT = [
     {"type": "metric", "metrics": ["organization.employees_active"], "visualization": "circle"},
@@ -121,6 +123,36 @@ def _responsibility_snapshot(employee):
         "active_sessions": AuthSession.objects.filter(user_account__employee=employee, revoked_at__isnull=True).count(),
         "modules": modules,
     }
+
+
+def _handover_summary(source, *, lock=False):
+    from boldApp.tareas.position_transfer import assignment_work
+
+    remaining = _active_assignments(source.employee).exclude(pk=source.pk).count()
+    position = source.position
+    revision = sha256(f"{source.pk}:{position.pk}:{position.job_role_id}:{position.unit_id}:{remaining}".encode())
+    counts = {}
+    for kind, records in assignment_work(source, handover=True).items():
+        if lock:
+            records = records.select_for_update(of=("self",))
+        keys = list(records.order_by("pk").values_list("pk", flat=True))
+        counts[kind] = len(keys)
+        revision.update(f"{kind}:{keys}".encode())
+    return {"counts": counts, "remaining": remaining, "revision": revision.hexdigest()}
+
+
+def _check_handover(request, source):
+    assert_employee_manageable(request, source.employee)
+    assert_position_manageable(request, source.position)
+    if _position_is_owner_protected(source.position):
+        raise PermissionDenied("La plaza del propietario está protegida.")
+    if not source.position.is_open:
+        raise ValidationError({"detail": "Abre la plaza antes de cambiar su titular."})
+    if not source.employee.is_active or not source.is_active or source.released_at:
+        raise ValidationError({"detail": "La asignación ya no está activa. Actualiza la ficha."})
+    if (AccessGrant.objects.filter(grantee_assignment=source, status=AccessGrant.STATUS_ACTIVE, revoked_at=None).exists()
+            or GrantAuthority.objects.filter(assignment=source, is_active=True, revoked_at=None).exists()):
+        raise ValidationError({"detail": "Revisa y revoca primero los permisos y delegaciones activos de esta plaza."})
 
 
 def _assignment_blockers(employee, assignment):
@@ -411,6 +443,54 @@ class AdminEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
             admin_action = create_administrative_action(request, "position_assigned", serializer.validated_data["reason"], employee, getattr(employee, "user_account", None), {"assignment_id": str(assignment.id), "position_id": str(position.id)})
             complete_administrative_action(admin_action, request, metadata={"assignment_id": str(assignment.id), "position_id": str(position.id)})
         return Response(AdminEmployeeSerializer(employee).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get"], url_path="position-handover/preview")
+    def handover_preview(self, request, pk=None):
+        employee = self.get_object()
+        source = get_object_or_404(PositionAssignment.objects.select_related("position__job_role", "employee"),
+                                   employee=employee, pk=request.query_params.get("assignment"))
+        _check_handover(request, source)
+        return Response(_handover_summary(source), headers={"Cache-Control": "private, no-store"})
+
+    @action(detail=True, methods=["post"], url_path="position-handover")
+    @transaction.atomic
+    def position_handover(self, request, pk=None):
+        employee = self.get_object()
+        form = PositionHandoverSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
+        data = form.validated_data
+        if data["successor"] == employee.pk:
+            raise ValidationError({"detail": "Elige a una persona diferente."})
+        people = {row.pk: row for row in Employee.objects.select_for_update().filter(
+            pk__in=[employee.pk, data["successor"]]).order_by("pk")}
+        successor = people.get(data["successor"])
+        if not successor or not successor.is_active or not UserAccount.objects.select_for_update().filter(
+                employee=successor, is_active=True).exists():
+            raise ValidationError({"detail": "Selecciona un empleado con una cuenta activa."})
+        assert_employee_manageable(request, successor)
+        source = get_object_or_404(PositionAssignment.objects.select_related("position__job_role", "position__unit")
+                                   .select_for_update(of=("self", "position")), pk=data["assignment"], employee=employee)
+        source.employee = people[employee.pk]
+        _check_handover(request, source)
+        preview = _handover_summary(source, lock=True)
+        if preview["revision"] != data["revision"]:
+            return Response({"detail": "Las responsabilidades cambiaron. Vuelve a revisar el relevo."}, status=409)
+
+        from boldApp.tareas.position_transfer import transfer_assignment_work
+        source.is_active = False
+        source.released_at = timezone.now()
+        source.save(update_fields=["is_active", "released_at"])
+        target = PositionAssignment.objects.create(position=source.position, employee=successor)
+        transferred = transfer_assignment_work(source, target, request.assignment)
+        if transferred != preview["counts"]:
+            raise ValidationError({"detail": "El trabajo cambió durante el relevo. Vuelve a revisarlo."})
+        audit = create_administrative_action(request, "position_handover", data["reason"], employee,
+                                             getattr(employee, "user_account", None))
+        complete_administrative_action(audit, request, changes={
+            "before": {"employee": str(employee.pk), "assignment": str(source.pk)},
+            "after": {"employee": str(successor.pk), "assignment": str(target.pk)},
+        }, metadata={"position": str(source.position_id), "transferred": transferred})
+        return Response({"assignment": target.pk, "transferred": transferred})
 
     @action(detail=True, methods=["post"], url_path="release-position")
     @transaction.atomic

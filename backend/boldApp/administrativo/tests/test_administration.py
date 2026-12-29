@@ -422,6 +422,82 @@ class AdministrationApiTests(TestCase):
         )
         self.assertEqual(occupied_response.status_code, 400)
 
+    def test_handover_moves_one_position_and_preserves_private_data_and_history(self):
+        from boldApp.tareas.models import PersonalTaskBoard, ProjectMember, TaskExecution, TaskFollower, TaskPhase
+        from boldApp.mcp.catalog import operations
+
+        unit = OrganizationalUnit.objects.get(name="Marketing")
+        role = JobRole.objects.create(title="Responsable temporal")
+        source_person = Employee.objects.create(full_name="Titular saliente")
+        successor = Employee.objects.create(full_name="Nueva titular")
+        UserAccount.objects.create_user(employee=successor, email="relevo@bold.gt")
+        def assign(person):
+            return PositionAssignment.objects.create(employee=person, position=Position.objects.create(unit=unit, job_role=role))
+        source, other = assign(source_person), assign(source_person)
+        existing = assign(successor)
+        task_data = dict(unit=unit, status=TaskStatus.objects.filter(unit=unit).first(),
+                         priority="medium", created_by_assignment=source)
+        task = Task.objects.create(**task_data, title="Encargo", assignee_assignment=source)
+        separate = Task.objects.create(**task_data, title="Otro cargo", assignee_assignment=other)
+        collaboration = Task.objects.create(**task_data, title="Colaboración")
+        TaskFollower.objects.create(task=collaboration, assignment=source, notification_level="all")
+        project = Project.objects.create(unit=unit, owner_assignment=source, created_by_assignment=source,
+                                         name="Proyecto de relevo", status="active")
+        ProjectMember.objects.create(project=project, assignment=source, added_by_assignment=source,
+                                     member_role="member", status="active")
+        execution, _ = TaskExecution.objects.get_or_create(task=task)
+        phase = TaskPhase.objects.create(execution=execution, name="Control", lead=source, unit=unit)
+        phase.responsible.add(source)
+        past = TaskPhase.objects.create(execution=execution, name="Histórica", lead=source, unit=unit, status="completed")
+        PersonalTaskBoard.objects.create(assignment=source, sections=[{"id":"a","label":"Privado"}])
+        url = f"/api/v2/administration/employees/{source_person.pk}/position-handover/"
+        self.assertFalse(any("position-handover" in op.path for op in operations().values()))
+        def preview():
+            return self.client.get(url + "preview/", {"assignment": str(source.pk)}).json()
+        summary = preview()
+        self.assertEqual(summary["remaining"], 1)
+        self.assertEqual(summary["counts"], dict(tasks=1, projects=1, memberships=1, phases=1, collaborations=1))
+        payload = dict(assignment=str(source.pk), successor=str(successor.pk),
+                       reason="Relevo de la líder", revision=summary["revision"])
+        def post(**changes):
+            return self.client.post(url, {**payload, **changes}, format="json")
+        self.assertEqual(post(successor=str(source_person.pk)).status_code, 400)
+        self.assertEqual(post(assignment=str(existing.pk)).status_code, 404)
+        with self.settings(ADMIN_STEP_UP_MFA_SECONDS=0):
+            self.assertEqual(post().status_code, 403)
+        Task.objects.create(**task_data, title="Trabajo nuevo", assignee_assignment=source)
+        self.assertEqual(post().status_code, 409)
+        payload["revision"] = preview()["revision"]
+        from unittest.mock import patch
+        from rest_framework.exceptions import ValidationError
+        with patch("boldApp.tareas.position_transfer.finish_command", side_effect=ValidationError("Fallo de prueba")):
+            self.assertEqual(post().status_code, 400)
+        source.refresh_from_db()
+        task.refresh_from_db()
+        self.assertTrue(source.is_active)
+        self.assertEqual(task.assignee_assignment_id, source.pk)
+        response = post()
+        self.assertEqual(response.status_code, 200, response.data)
+        target = PositionAssignment.objects.get(pk=response.data["assignment"])
+        self.assertEqual((target.position_id, target.employee_id), (source.position_id, successor.pk))
+        self.assertEqual(post().status_code, 400)
+        for row in (task, separate, source, other, existing, phase, project, past, source_person):
+            row.refresh_from_db()
+        self.assertFalse(source.is_active)
+        self.assertTrue(other.is_active and existing.is_active and source_person.is_active)
+        self.assertEqual(task.assignee_assignment_id, target.pk)
+        self.assertEqual(task.created_by_assignment_id, source.pk)
+        self.assertEqual(separate.assignee_assignment_id, other.pk)
+        self.assertFalse(separate.followers.filter(assignment=target).exists())
+        self.assertFalse(PersonalTaskBoard.objects.filter(assignment=target).exists())
+        self.assertTrue(collaboration.followers.filter(assignment=target).exists())
+        self.assertEqual(project.owner_assignment_id, target.pk)
+        self.assertTrue(project.members.filter(assignment=target, status="active").exists())
+        self.assertEqual(phase.lead_id, target.pk)
+        self.assertEqual(past.lead_id, source.pk)
+        self.assertTrue(phase.responsible.filter(pk=target.pk).exists())
+        self.assertEqual(SystemAuditEvent.objects.filter(event_type="administration.position_handover").count(), 1)
+
     def test_change_position_transfers_work_to_same_employee_and_releases_only_origin(self):
         from boldApp.tareas.models import PersonalTaskBoard, ProjectMember, TaskExecution, TaskFollower, TaskPhase
 

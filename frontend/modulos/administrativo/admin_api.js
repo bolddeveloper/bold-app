@@ -22,6 +22,8 @@ export const adminApi = {
     setTemporaryPassword: (id, body) => http.request(`/api/v2/administration/employees/${id}/set-temporary-password/`, { method: "POST", body }),
     deactivateAccount: (id, reason) => http.request(`/api/v2/administration/employees/${id}/deactivate-account/`, { method: "POST", body: { reason } }),
     reactivateAccount: (id, reason) => http.request(`/api/v2/administration/employees/${id}/reactivate-account/`, { method: "POST", body: { reason } }),
+    handoverPreview: (id, assignment) => http.request(`/api/v2/administration/employees/${id}/position-handover/preview/?assignment=${encodeURIComponent(assignment)}`, {cache:"no-store"}),
+    handoverPosition: (id, body) => http.request(`/api/v2/administration/employees/${id}/position-handover/`, {method:"POST", body}),
     offboardingPreview: id => http.request(`/api/v2/administration/employees/${id}/offboarding-preview/`),
     offboard: (id, body) => http.request(`/api/v2/administration/employees/${id}/offboard/`, { method: "POST", body }),
     auditEvents: (page = 1) => http.request(`/api/v2/administration/audit-events/?page=${page}`),

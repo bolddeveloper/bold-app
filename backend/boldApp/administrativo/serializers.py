@@ -344,6 +344,12 @@ class AssignmentCreateSerializer(serializers.Serializer):
         return position
 
 
+class PositionHandoverSerializer(AdministrativeReasonSerializer):
+    assignment = serializers.UUIDField()
+    successor = serializers.UUIDField()
+    revision = serializers.CharField(max_length=64)
+
+
 class AssignmentReleaseSerializer(serializers.Serializer):
     target_assignment = serializers.UUIDField(required=False)
     assignment = serializers.PrimaryKeyRelatedField(

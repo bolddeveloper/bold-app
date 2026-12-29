@@ -258,7 +258,72 @@ function SessionHistory({ employeeId }) {
     </section>;
 }
 
-function EmployeeDetail({ employee, employees, organization, onRefresh, onEditName, onEditEmail, onAssignPosition, onReleasePosition, runAction, onPreviewOffboarding, offboarding, onExecuteOffboarding, offboardingResult, busy }) {
+function PositionHandover({employee, assignment, employees, onClose, onComplete}) {
+    const [successor, setSuccessor] = useState("");
+    const [preview, setPreview] = useState(null);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState("");
+    useDialog(!saving, ".admin_handover", onClose);
+    const candidates = employees.filter(row => row.id !== employee.id && row.is_active && row.account?.is_active);
+    const next = candidates.find(row => row.id === successor);
+    useEffect(() => {
+        let current = true;
+        adminApi.handoverPreview(employee.id, assignment.id)
+            .then(result => { if (current) setPreview(result); })
+            .catch(problem => { if (current) setError(problem.fields?.detail || problem.message); });
+        return () => {current = false;};
+    }, [employee.id, assignment.id]);
+
+    async function submit(event) {
+        event.preventDefault();
+        if (saving || !next || !preview) return;
+        const form = new FormData(event.currentTarget);
+        const reason = form.get("reason").trim();
+        if (reason.length < 8) return setError("Escribe un motivo de al menos 8 caracteres.");
+        const result = await adminDialog({
+            title: "¿Confirmar el relevo?",
+            text: `${next.full_name} (${next.account.email}) ocupará la plaza de ${assignment.role_title} en ${assignment.unit_name} y recibirá el trabajo de ${employee.full_name} en esa plaza.`,
+            icon:"warning", showCancelButton:true, confirmButtonText:"Transferir plaza y trabajo",
+        });
+        if (!result.isConfirmed) return;
+        setSaving(true);
+        setError("");
+        try {
+            await coreApi.stepUpMfa(form.get("code"));
+            await adminApi.handoverPosition(employee.id, {
+                assignment:assignment.id, successor:next.id, revision:preview.revision, reason,
+            });
+        } catch (problem) {
+            if (problem.status === 409) setPreview(null);
+            setError(problem.fields?.detail || problem.message);
+            setSaving(false);
+            return;
+        }
+        onComplete(next);
+    }
+    return <div className="admin_modal_backdrop">
+        <form className="admin_form admin_role_editor admin_handover" role="dialog" aria-modal="true" aria-labelledby="handover_title" onSubmit={submit}>
+            <header><span className="admin_eyebrow">CAMBIO DE TITULAR</span><h2 id="handover_title">Transferir plaza y trabajo</h2></header>
+            <div><strong>{assignment.role_title} · {assignment.unit_name}</strong><p>Titular actual · {employee.full_name}</p></div>
+            {preview ? <>
+                <label>Nuevo titular<AdminSelect label="Nuevo titular" searchable searchPlaceholder="Buscar por nombre o correo"
+                    value={successor} onValueChange={setSuccessor} options={[{value:"",label:"Seleccionar empleado"},
+                        ...candidates.map(person => ({value:person.id,label:person.full_name + " · " + person.account.email}))]}/></label>
+                <dl className="admin_detail_grid">{Object.entries({tasks:"Tareas asignadas",projects:"Proyectos a cargo",memberships:"Membresías",collaborations:"Colaboraciones",phases:"Etapas pendientes"})
+                    .map(([key,label]) => <div key={key}><dt>{label}</dt><dd>{preview.counts[key]}</dd></div>)}</dl>
+                <p className="admin_editor_hint">El nuevo titular recibe las funciones y permisos del cargo. Se conservan la jerarquía, la autoría y los demás cargos de ambos empleados.</p>
+                {!preview.remaining && <p className="admin_notice is_error">{employee.full_name} quedará sin plaza activa. Su cuenta seguirá activa, pero necesitará otra plaza para trabajar en BOLD.</p>}
+                <label>Motivo del relevo<textarea name="reason" required minLength={8} maxLength={1000}/></label>
+                <label>Código MFA<input name="code" type="password" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code"/></label>
+            </> : !error && <p role="status">Revisando responsabilidades…</p>}
+            {error && <p role="alert" className="admin_notice is_error">{error}</p>}
+            <footer><button type="button" disabled={saving} onClick={onClose}>Cancelar</button>
+                {preview && <button type="submit" className="admin_primary" disabled={saving || !next}>{saving ? "Transfiriendo…" : "Revisar relevo"}</button>}</footer>
+        </form>
+    </div>;
+}
+
+function EmployeeDetail({ employee, employees, organization, onHandover, onRefresh, onEditName, onEditEmail, onAssignPosition, onReleasePosition, runAction, onPreviewOffboarding, offboarding, onExecuteOffboarding, offboardingResult, busy }) {
     const [assigningPosition, setAssigningPosition] = useState(false);
     useEffect(() => setAssigningPosition(false), [employee.id]);
     const account = employee.account;
@@ -273,7 +338,7 @@ function EmployeeDetail({ employee, employees, organization, onRefresh, onEditNa
     return <article className="admin_employee_detail">
         <header><div className="admin_person_avatar"><AvatarImage url={account?.avatar_url} initials={employee.full_name.split(/\s+/).map(part => part[0]).slice(0, 2).join("")} /></div><div><div className="admin_employee_name"><h2>{employee.full_name}</h2><button type="button" onClick={onEditName} disabled={busy} aria-label={`Editar nombre de ${employee.full_name}`} title="Editar nombre"><Pencil size={15} /></button></div><div className="admin_employee_email"><p>{account?.email || "Sin cuenta"}</p>{account && <button type="button" onClick={onEditEmail} disabled={busy} aria-label={`Editar correo de ${employee.full_name}`} title="Corregir correo"><Pencil size={14} /></button>}</div></div><span className={`admin_status ${account?.is_active ? "is_active" : ""}`}>{account?.is_active ? "Activa" : "Inactiva"}</span></header>
         <dl className="admin_detail_grid"><div><dt>MFA</dt><dd>{account?.mfa_enabled ? "Configurado" : "Sin configurar"}</dd></div><div><dt>Sesiones</dt><dd>{account?.active_sessions ?? 0}</dd></div><div><dt>Correo verificado</dt><dd>{account?.email_verified_at ? "Sí" : "Pendiente"}</dd></div><div><dt>Último acceso</dt><dd>{dateTime(account?.last_login)}</dd></div></dl>
-        <section className="admin_employee_positions"><div className="admin_section_heading"><h3>Cargos</h3><button type="button" onClick={() => setAssigningPosition(current => !current)} disabled={!employee.is_active || !vacantPositions.length}>{assigningPosition ? "Cancelar" : "Asignar plaza"}</button></div>{employee.assignments.filter(row => row.is_active).map(row => <div className="admin_position_row" key={row.id}><p>{row.role_title} · {row.unit_name}</p>{!account?.is_superuser && <>{employee.is_active && employee.assignments.some(other => other.is_active && other.id !== row.id) && <button type="button" disabled={busy} onClick={() => onReleasePosition(row, true)}>Trasladar trabajo y retirar</button>}<button type="button" className="admin_release_position" disabled={busy} onClick={() => onReleasePosition(row)}>Retirar</button></>}</div>)}{!employee.assignments.some(row => row.is_active) && <p>Sin cargo activo.</p>}{!vacantPositions.length && <small>No hay plazas abiertas y vacantes disponibles.</small>}
+        <section className="admin_employee_positions"><div className="admin_section_heading"><h3>Cargos</h3><button type="button" onClick={() => setAssigningPosition(current => !current)} disabled={!employee.is_active || !vacantPositions.length}>{assigningPosition ? "Cancelar" : "Asignar plaza"}</button></div>{employee.assignments.filter(row => row.is_active).map(row => <div className="admin_position_row" key={row.id}><p>{row.role_title} · {row.unit_name}</p>{!account?.is_superuser && <>{employee.is_active && <button type="button" disabled={busy} onClick={() => onHandover(row)}>Transferir a otro empleado</button>}{employee.is_active && employee.assignments.some(other => other.is_active && other.id !== row.id) && <button type="button" disabled={busy} onClick={() => onReleasePosition(row, true)}>Trasladar trabajo y retirar</button>}<button type="button" className="admin_release_position" disabled={busy} onClick={() => onReleasePosition(row)}>Retirar</button></>}</div>)}{!employee.assignments.some(row => row.is_active) && <p>Sin cargo activo.</p>}{!vacantPositions.length && <small>No hay plazas abiertas y vacantes disponibles.</small>}
             {assigningPosition && <form className="admin_assignment_form" onSubmit={assignPosition}><label>Plaza vacante<AdminSelect name="position" label="Plaza vacante" required options={[{ value: "", label: "Seleccionar plaza" }, ...vacantPositions.map(item => ({ value: item.id, label: positionLabel(item) }))]} /></label><label>Motivo<textarea name="reason" minLength="8" maxLength="1000" required placeholder="Explica por qué se asigna esta plaza" /></label><button className="admin_primary" type="submit" disabled={busy}>{busy ? "Asignando…" : "Confirmar asignación"}</button></form>}
         </section>
         <section><h3>Seguridad de la cuenta</h3><div className="admin_action_grid">
@@ -298,6 +363,7 @@ export function Employees({ rows, organization, reload, refreshDirectory, setNot
     const [query, setQuery] = useState("");
     const [creating, setCreating] = useState(false);
     const [busy, setBusy] = useState(false);
+    const [handover, setHandover] = useState(null);
     const [offboarding, setOffboarding] = useState(null);
     const [offboardingResult, setOffboardingResult] = useState(null);
     const employee = rows.find(item => item.id === selectedId) || rows[0];
@@ -502,7 +568,24 @@ export function Employees({ rows, organization, reload, refreshDirectory, setNot
         await reload();
     }
 
-    return <div className="admin_directory"><aside><div className="admin_directory_tools"><label><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar empleado" /></label><button type="button" aria-label="Crear empleado" onClick={() => setCreating(true)}><UserPlus size={18} /></button></div><div className="admin_employee_list">{filtered.map(item => <button className={item.id === employee?.id ? "is_selected" : ""} type="button" key={item.id} onClick={() => { setSelectedId(item.id); setOffboarding(null); setOffboardingResult(null); }}><span>{item.full_name}</span><small>{item.account?.email || "Sin cuenta"}</small></button>)}</div></aside><main>{creating ? <CreateEmployee positions={organization.positions} onCreate={create} onCancel={() => setCreating(false)} busy={busy} temporaryPasswordEnabled={temporaryPasswordEnabled} /> : employee ? <EmployeeDetail employee={employee} employees={rows} organization={organization} onRefresh={reload} onEditName={editName} onEditEmail={editEmail} onAssignPosition={assignPosition} onReleasePosition={releasePosition} runAction={runAction} onPreviewOffboarding={preview} offboarding={offboarding?.employee_id === employee.id ? offboarding : null} offboardingResult={offboardingResult?.employeeId === employee.id ? offboardingResult : null} onExecuteOffboarding={executeOffboarding} busy={busy} /> : <p>No hay empleados.</p>}</main></div>;
+    async function completeHandover(next) {
+        setHandover(null);
+        setOffboarding(null);
+        setOffboardingResult(null);
+        setBusy(true);
+        try {
+            await Promise.all([reload(), refreshDirectory()]);
+            setSelectedId(next.id);
+            setQuery("");
+            setNotice(`Plaza y responsabilidades transferidas a ${next.full_name}.`);
+        } catch {
+            setNotice("El relevo se completó. Actualiza el directorio para ver al nuevo titular.", true);
+        } finally {setBusy(false);}
+    }
+    return <div className="admin_directory">
+        {handover && employee?.id === handover.employeeId && <PositionHandover employee={employee} employees={rows}
+            assignment={handover.assignment} onClose={() => setHandover(null)} onComplete={completeHandover}/>}
+        <aside><div className="admin_directory_tools"><label><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar empleado" /></label><button type="button" aria-label="Crear empleado" onClick={() => setCreating(true)}><UserPlus size={18} /></button></div><div className="admin_employee_list">{filtered.map(item => <button className={item.id === employee?.id ? "is_selected" : ""} type="button" key={item.id} onClick={() => { setSelectedId(item.id); setOffboarding(null); setOffboardingResult(null); }}><span>{item.full_name}</span><small>{item.account?.email || "Sin cuenta"}</small></button>)}</div></aside><main>{creating ? <CreateEmployee positions={organization.positions} onCreate={create} onCancel={() => setCreating(false)} busy={busy} temporaryPasswordEnabled={temporaryPasswordEnabled} /> : employee ? <EmployeeDetail employee={employee} employees={rows} organization={organization} onRefresh={reload} onEditName={editName} onEditEmail={editEmail} onAssignPosition={assignPosition} onReleasePosition={releasePosition} onHandover={assignment => setHandover({employeeId:employee.id, assignment})} runAction={runAction} onPreviewOffboarding={preview} offboarding={offboarding?.employee_id === employee.id ? offboarding : null} offboardingResult={offboardingResult?.employeeId === employee.id ? offboardingResult : null} onExecuteOffboarding={executeOffboarding} busy={busy} /> : <p>No hay empleados.</p>}</main></div>;
 }
 
 export function Audit({ page, onPage }) {

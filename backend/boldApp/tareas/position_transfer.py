@@ -1,4 +1,4 @@
-"""Move the work of one employee between two active assignments locked by Administration."""
+"""Transfer responsibilities between assignments locked by Administration."""
 from uuid import uuid4
 
 from django.db.models import Q
@@ -38,38 +38,58 @@ def merge_board(source, target):
     board.save(update_fields=["sections", "task_sections"])
 
 
+def assignment_work(source, *, handover):
+    phases = TaskPhase.objects.filter(
+        Q(lead=source) | Q(responsible=source), archived_at__isnull=True,
+    ).exclude(status__in=["completed", "skipped"])
+    memberships = ProjectMember.objects.filter(assignment=source, status="active")
+    if handover:
+        phases = phases.filter(execution__task__deleted_at__isnull=True)
+        memberships = memberships.filter(removed_at__isnull=True, project__deleted_at__isnull=True)
+    return {
+        "tasks": Task.objects.filter(assignee_assignment=source),
+        "projects": Project.objects.filter(owner_assignment=source),
+        "collaborations": TaskFollower.objects.filter(assignment=source, task__deleted_at__isnull=True),
+        "memberships": memberships,
+        "phases": TaskPhase.objects.filter(pk__in=phases.values("pk")),
+    }
+
+
 def transfer_assignment_work(source, target, actor):
-    projects = Project.objects.select_for_update().filter(owner_assignment=source)
-    phases = TaskPhase.objects.filter(archived_at__isnull=True).exclude(status__in=["completed", "skipped"])
-    involved = Q(lead=source) | Q(responsible=source)
+    same_employee = source.employee_id == target.employee_id
+    work = assignment_work(source, handover=not same_employee)
+    projects = work["projects"].select_for_update()
+    phases = work["phases"]
     if (projects.exclude(unit_id=target.position.unit_id).exists()
             or phases.filter(lead=source).exclude(unit_id=target.position.unit_id).exists()):
         raise ValidationError({"detail": "Reasigna primero los proyectos o etapas que requieren un responsable principal de su propio departamento."})
-    merge_board(source, target)
+    if same_employee:
+        merge_board(source, target)
     counts = {"tasks": 0, "collaborations": 0, "projects": 0, "memberships": 0, "phases": 0}
-    for task in Task.objects.select_for_update().filter(assignee_assignment=source).order_by("pk"):
+    for task in work["tasks"].select_for_update().order_by("pk"):
         task.assignee_assignment = target
         task._notification_actor_assignment_id = actor.pk
         task.save(update_fields=["assignee_assignment", "updated_at"])
         counts["tasks"] += 1
 
-    for old in TaskFollower.objects.select_for_update().filter(assignment=source, task__deleted_at__isnull=True).order_by("pk"):
+    for old in work["collaborations"].select_for_update().order_by("pk"):
         TaskFollower.objects.get_or_create(task_id=old.task_id, assignment=target, defaults={
             "notification_level": old.notification_level, "added_by_assignment": old.added_by_assignment})
         old.delete()
         counts["collaborations"] += 1
-    # Creator-only tasks must still appear in Mis tareas; keep their original authorship.
-    created = Task.objects.filter(created_by_assignment=source).exclude(assignee_assignment=target).exclude(followers__assignment=target)
-    for task_id in created.values_list("pk", flat=True):
-        TaskFollower.objects.get_or_create(task_id=task_id, assignment=target, defaults={
-            "notification_level": "none", "added_by_assignment": actor})
-    TeamTaskShare.objects.filter(source_assignment=source, employee_id=source.employee_id).update(source_assignment=target)
+    # Authorship, personal shares and the board belong to a person, not to a successor.
+    if same_employee:
+        created = Task.objects.filter(created_by_assignment=source).exclude(assignee_assignment=target).exclude(followers__assignment=target)
+        for task_id in created.values_list("pk", flat=True):
+            TaskFollower.objects.get_or_create(task_id=task_id, assignment=target, defaults={
+                "notification_level": "none", "added_by_assignment": actor})
+        TeamTaskShare.objects.filter(source_assignment=source, employee_id=source.employee_id).update(source_assignment=target)
 
     for project in projects.order_by("pk"):
         project.owner_assignment = target
         project.save(update_fields=["owner_assignment", "updated_at"])
         counts["projects"] += 1
-    for old in ProjectMember.objects.select_for_update().filter(assignment=source, status="active").order_by("pk"):
+    for old in work["memberships"].select_for_update().order_by("pk"):
         member, created = ProjectMember.objects.get_or_create(project_id=old.project_id, assignment=target, defaults={
             "member_role": old.member_role, "status": "active", "added_by_assignment": actor})
         if not created and (member.status != "active" or member.removed_at):
@@ -79,9 +99,9 @@ def transfer_assignment_work(source, target, actor):
         old.save(update_fields=["status", "removed_at"])
         counts["memberships"] += 1
 
-    executions = TaskExecution.objects.select_for_update().filter(pk__in=phases.filter(involved).values("execution_id")).order_by("pk")
+    executions = TaskExecution.objects.select_for_update().filter(pk__in=phases.values("execution_id")).order_by("pk")
     for execution in executions:
-        phase_ids = phases.filter(involved, execution=execution).values("pk")
+        phase_ids = phases.filter(execution=execution).values("pk")
         for phase in TaskPhase.objects.select_for_update().filter(pk__in=phase_ids).order_by("pk"):
             if phase.lead_id == source.pk:
                 phase.lead = target

@@ -538,6 +538,8 @@
 
 .admin_position_row {
     display: flex;
+    flex-wrap: wrap;
+    padding-block: 8px;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
@@ -546,6 +548,7 @@
 }
 
 .admin_position_row p {
+    flex: 1 1 12rem;
     min-width: 0;
     margin: 0;
     overflow-wrap: anywhere;
@@ -2904,6 +2907,12 @@
     padding: 24px;
     color: var(--bold_text, #252a34);
 }
+
+.admin_handover .admin_detail_grid {
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+}
+
+.admin_handover > * {min-width: 0; overflow-wrap: anywhere}
 
 .admin_role_editor h2 {
     margin: 6px 0 10px;
